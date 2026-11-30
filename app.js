@@ -2498,7 +2498,8 @@ async function eliminarPropiedadInmueble(id){
 function abrirModalPropiedad(propietarioNombre,propiedadId){
   const p=propiedadId?S.propiedadesInmuebles.find(x=>x._id===propiedadId):null;
   S.modal="editar_propiedad";S.editarPropiedadId=propiedadId||null;
-  S.form={propietarioNombre,direccion:p?p.direccion:"",tipo:p?p.tipo:"Casa",descripcion:p?p.descripcion:"",superficie:p?p.superficie:"",ambientes:p?p.ambientes:"",hectareas:p?(p.hectareas||""):"",alias:p?(p.alias||""):"",conceptosGasto:p?(p.conceptosGasto||[]).join(", "):""};
+  S.form={propietarioNombre,direccion:p?p.direccion:"",tipo:p?p.tipo:"Casa",descripcion:p?p.descripcion:"",superficie:p?p.superficie:"",ambientes:p?p.ambientes:"",hectareas:p?(p.hectareas||""):"",alias:p?(p.alias||""):"",conceptosGasto:p?(p.conceptosGasto||[]).join(", "):"",
+    noPagaTGI:!!(p&&(p.noPagaInquilino||[]).includes("TGI")),noPagaAgua:!!(p&&(p.noPagaInquilino||[]).includes("Agua"))};
   render();
 }
 
@@ -2520,6 +2521,9 @@ function renderModalEditarPropiedad(){
     +(f.tipo==="Campo"?"":'<div><label class="fl">Ambientes</label>'+inp("ambientes","number")+'</div>')
     +'<div style="grid-column:1/-1"><label class="fl">Impuestos y servicios que pagamos por esta propiedad (separados por coma)</label>'+inp("conceptosGasto")
     +'<div style="font-size:10px;color:var(--gris3);margin-top:3px">Lo que paga la inmobiliaria por cuenta del dueño. Ej: ATER (alquiladas) o TGI, Agua, ATER (solo administración)</div></div>'
+    +'<div style="grid-column:1/-1"><label class="fl">Si está alquilada: lo que el inquilino NO paga (lo pagamos y se descuenta del alquiler del dueño)</label>'
+    +'<label style="display:inline-flex;align-items:center;gap:6px;margin-right:16px;font-size:13px;cursor:pointer"><input type="checkbox" data-action="setForm" data-key="noPagaTGI"'+(f.noPagaTGI?" checked":"")+' style="width:16px;height:16px"> TGI</label>'
+    +'<label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;cursor:pointer"><input type="checkbox" data-action="setForm" data-key="noPagaAgua"'+(f.noPagaAgua?" checked":"")+' style="width:16px;height:16px"> Agua</label></div>'
     +'<div style="grid-column:1/-1"><label class="fl">Descripcion / Observaciones</label>'
     +'<textarea class="inp" style="width:100%;height:60px;resize:vertical" data-action="setForm" data-key="descripcion">'+(f.descripcion||"")+'</textarea></div>'
     +'</div>'
@@ -3036,7 +3040,7 @@ document.addEventListener("input",e=>{
   else if(action==="setForm"){
     const k=t.dataset.key;
     if(k){
-      S.form[k]=t.value;
+      S.form[k]=t.type==="checkbox"?t.checked:t.value;
       if(k==="mes"&&S.contratoActivo){
         const c=S.contratoActivo;
         const newMes=t.value;
@@ -3105,7 +3109,7 @@ document.addEventListener("change",e=>{
   else if(action==="setForm"){
     const k=t.dataset.key;
     if(k){
-      S.form[k]=t.value;
+      S.form[k]=t.type==="checkbox"?t.checked:t.value;
       // Si cambió el período y hay contrato activo, recalcular gastos que corresponden
       if(k==="mes"&&S.contratoActivo){
         const c=S.contratoActivo;
@@ -3188,7 +3192,7 @@ document.addEventListener("click",e=>{
   else if(action==="setupDescartar"){S.setupCambios={};render();}
   else if(action==="cobranzaBuscar"){S.filtros.cobranzaBuscar=t.value;if(typeof renderParcial==="function")renderParcial();else render();}
   else if(action==="setAlquilerCobro"){S.form.alquiler=+(t.value||0);if(typeof updateResumen==="function")updateResumen();}
-  else if(action==="volverInquilinos"){S.inquilinoActivo=null;render();}else if(action==="editarInquilino"){abrirEditarInquilino(t.dataset.nombre);}else if(action==="guardarInquilino"){guardarInquilino();}else if(action==="editarPropietario"){abrirEditarPropietario(t.dataset.nombre);}else if(action==="nuevaPropiedad"){abrirModalPropiedad(t.dataset.nombre);}else if(action==="editarPropiedad"){abrirModalPropiedad(t.dataset.nombre,t.dataset.id);}else if(action==="eliminarPropiedad"){eliminarPropiedadInmueble(t.dataset.id);}else if(action==="confirmarGuardarPropiedad"){const f2=S.form;if(!f2.direccion){toast("La direccion es obligatoria",false);return;}guardarPropiedadInmueble({propietarioNombre:f2.propietarioNombre,direccion:f2.direccion,tipo:f2.tipo||"Casa",descripcion:f2.descripcion||"",superficie:f2.tipo==="Campo"?"":(f2.superficie||""),ambientes:f2.tipo==="Campo"?"":(f2.ambientes||""),hectareas:f2.tipo==="Campo"?(+f2.hectareas||0):0,alias:(f2.alias||"").trim(),conceptosGasto:String(f2.conceptosGasto||"").split(",").map(function(x){return x.trim();}).filter(Boolean)},S.editarPropiedadId).then(function(){S.modal=null;S.editarPropiedadId=null;toast("Propiedad guardada");render();});}else if(action==="guardarPropietario"){guardarPropietario();}else if(action==="abrirPropietario"){S.propietarioActivo=t.dataset.nombre;S.liqSeleccion={};Promise.all([cargarPendientesProp(t.dataset.nombre),cargarSaldoProp(t.dataset.nombre),cargarPropiedadesInmuebles(),cargarAjustesProp(t.dataset.nombre)]).then(()=>render());render();}else if(action==="volverPropietarios"){S.propietarioActivo=null;render();}else if(action==="toggleLiqMes"){const nm=t.dataset.nombre;const ms=t.dataset.mes;if(!S.liqSeleccion[nm])S.liqSeleccion[nm]={};S.liqSeleccion[nm][ms]=S.liqSeleccion[nm][ms]===false?true:false;render();}else if(action==="generarLiquidacion"){generarLiquidacionProp(t.dataset.nombre);}else if(action==="reimprimirLiq"){reimprimirLiquidacion(t.dataset.ref,t.dataset.nombre);}
+  else if(action==="volverInquilinos"){S.inquilinoActivo=null;render();}else if(action==="editarInquilino"){abrirEditarInquilino(t.dataset.nombre);}else if(action==="guardarInquilino"){guardarInquilino();}else if(action==="editarPropietario"){abrirEditarPropietario(t.dataset.nombre);}else if(action==="nuevaPropiedad"){abrirModalPropiedad(t.dataset.nombre);}else if(action==="editarPropiedad"){abrirModalPropiedad(t.dataset.nombre,t.dataset.id);}else if(action==="eliminarPropiedad"){eliminarPropiedadInmueble(t.dataset.id);}else if(action==="confirmarGuardarPropiedad"){const f2=S.form;if(!f2.direccion){toast("La direccion es obligatoria",false);return;}guardarPropiedadInmueble({propietarioNombre:f2.propietarioNombre,direccion:f2.direccion,tipo:f2.tipo||"Casa",descripcion:f2.descripcion||"",superficie:f2.tipo==="Campo"?"":(f2.superficie||""),ambientes:f2.tipo==="Campo"?"":(f2.ambientes||""),hectareas:f2.tipo==="Campo"?(+f2.hectareas||0):0,alias:(f2.alias||"").trim(),conceptosGasto:String(f2.conceptosGasto||"").split(",").map(function(x){return x.trim();}).filter(Boolean),noPagaInquilino:[f2.noPagaTGI?"TGI":"",f2.noPagaAgua?"Agua":""].filter(Boolean)},S.editarPropiedadId).then(function(){S.modal=null;S.editarPropiedadId=null;toast("Propiedad guardada");render();});}else if(action==="guardarPropietario"){guardarPropietario();}else if(action==="abrirPropietario"){S.propietarioActivo=t.dataset.nombre;S.liqSeleccion={};Promise.all([cargarPendientesProp(t.dataset.nombre),cargarSaldoProp(t.dataset.nombre),cargarPropiedadesInmuebles(),cargarAjustesProp(t.dataset.nombre)]).then(()=>render());render();}else if(action==="volverPropietarios"){S.propietarioActivo=null;render();}else if(action==="toggleLiqMes"){const nm=t.dataset.nombre;const ms=t.dataset.mes;if(!S.liqSeleccion[nm])S.liqSeleccion[nm]={};S.liqSeleccion[nm][ms]=S.liqSeleccion[nm][ms]===false?true:false;render();}else if(action==="generarLiquidacion"){generarLiquidacionProp(t.dataset.nombre);}else if(action==="reimprimirLiq"){reimprimirLiquidacion(t.dataset.ref,t.dataset.nombre);}
   else if(action==="eliminarLiquidacion"){eliminarLiquidacion(t.dataset.ref,t.dataset.nombre);}
   else if(action==="serviciosMonto"){S_SERVICIOS_VALORES[t.dataset.key]=t.value;}
   else if(action==="serviciosGuardarTodos"){serviciosGuardarTodos();}
@@ -3665,7 +3669,8 @@ function renderGastosAdministradas(nombre){
     }
     const celdas=columnas.map(function(cn){
       if(!concProp(p).includes(cn))return '<td style="text-align:right;color:var(--gris4)">—</td>';
-      if(alquilada&&(cn==="TGI"||cn==="Agua")){
+      const aCargoDueno=(p.noPagaInquilino||[]).includes(cn);
+      if(alquilada&&(cn==="TGI"||cn==="Agua")&&!aCargoDueno){
         const xs=delInq.filter(x=>x.concepto===cn);
         const v=xs.reduce((s2,x)=>s2+x.monto,0);
         totFila+=v;totCol[cn]=(totCol[cn]||0)+v;
@@ -3675,7 +3680,8 @@ function renderGastosAdministradas(nombre){
       }
       const ya=pend.find(a=>a.propiedadId===p._id&&a.concepto===cn);
       const v=ya?Math.abs(ya.monto):0;totFila+=v;totCol[cn]=(totCol[cn]||0)+v;
-      return '<td style="text-align:right"><input class="inp ga-input" type="number" min="0" step="0.01" style="width:130px;text-align:right" data-pid="'+p._id+'" data-concepto="'+cn.replace(/"/g,"&quot;")+'" value="'+(ya?v:"")+'" placeholder="$"></td>';
+      return '<td style="text-align:right"><input class="inp ga-input" type="number" min="0" step="0.01" style="width:130px;text-align:right" data-pid="'+p._id+'" data-concepto="'+cn.replace(/"/g,"&quot;")+'" value="'+(ya?v:"")+'" placeholder="$">'
+        +(alquilada&&aCargoDueno?'<div style="font-size:9px;color:var(--naranja)">el inquilino no lo paga: a cargo del dueño</div>':'')+'</td>';
     }).join("");
     totGeneral+=totFila;
     const alq=p.estadoAlquiler!=="administrada";
@@ -4607,6 +4613,7 @@ function renderFichaPropietario(nombre, prop){
     return '<div class="lcard" style="margin-bottom:10px'+(fuera?';opacity:.65':'')+'">'
       +'<div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:8px;margin-bottom:8px">'
       +'<div><div style="font-weight:600;font-size:13px">'+(p.alias?p.alias+' · ':'')+(p.direccion||"")+'</div>'
+      +((p.noPagaInquilino&&p.noPagaInquilino.length)?'<div style="font-size:11px;color:var(--naranja)">El inquilino no paga: '+p.noPagaInquilino.join(", ")+' (lo pagamos, sale del alquiler del dueño)</div>':'')
       +((p.estadoAlquiler==="administrada"||(p.conceptosGasto&&p.conceptosGasto.length))?'<div style="font-size:11px;color:var(--naranja)">Pagamos: '+((p.conceptosGasto||[]).join(", ")||"— cargalos en Editar")+'</div>':'')
       +'<div style="font-size:11px;color:var(--gris3)">'+(p.tipo||"")+(p.tipo==="Campo"?(p.hectareas?" · "+fmtNum(p.hectareas)+" ha":""):(p.superficie?" · "+p.superficie+"m2":"")+(p.ambientes?" · "+p.ambientes+" amb.":""))+'</div>'
       +(p.descripcion?'<div style="font-size:11px;color:var(--gris4)">'+p.descripcion+'</div>':"")+'</div>'
