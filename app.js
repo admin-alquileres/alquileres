@@ -2499,7 +2499,7 @@ function abrirModalPropiedad(propietarioNombre,propiedadId){
   const p=propiedadId?S.propiedadesInmuebles.find(x=>x._id===propiedadId):null;
   S.modal="editar_propiedad";S.editarPropiedadId=propiedadId||null;
   S.form={propietarioNombre,direccion:p?p.direccion:"",tipo:p?p.tipo:"Casa",descripcion:p?p.descripcion:"",superficie:p?p.superficie:"",ambientes:p?p.ambientes:"",hectareas:p?(p.hectareas||""):"",alias:p?(p.alias||""):"",conceptosGasto:p?(p.conceptosGasto||[]).join(", "):"",
-    noPagaTGI:!!(p&&(p.noPagaInquilino||[]).includes("TGI")),noPagaAgua:!!(p&&(p.noPagaInquilino||[]).includes("Agua"))};
+    noPagaTGI:!!(p&&(p.noPagaInquilino||[]).includes("TGI")),noPagaAgua:!!(p&&(p.noPagaInquilino||[]).includes("Agua")),tgiIgualA:p?(p.tgiIgualA||""):""};
   render();
 }
 
@@ -2524,6 +2524,13 @@ function renderModalEditarPropiedad(){
     +'<div style="grid-column:1/-1"><label class="fl">Si está alquilada: lo que el inquilino NO paga (lo pagamos y se descuenta del alquiler del dueño)</label>'
     +'<label style="display:inline-flex;align-items:center;gap:6px;margin-right:16px;font-size:13px;cursor:pointer"><input type="checkbox" data-action="setForm" data-key="noPagaTGI"'+(f.noPagaTGI?" checked":"")+' style="width:16px;height:16px"> TGI</label>'
     +'<label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;cursor:pointer"><input type="checkbox" data-action="setForm" data-key="noPagaAgua"'+(f.noPagaAgua?" checked":"")+' style="width:16px;height:16px"> Agua</label></div>'
+    +(function(){
+      const otras=propiedadesDelPropietario(f.propietarioNombre||"").filter(x=>!x._eliminado&&x._id!==S.editarPropiedadId);
+      if(!otras.length)return "";
+      return '<div style="grid-column:1/-1"><label class="fl">Boleta de TGI compartida: su TGI es igual al que paga el inquilino de…</label>'
+        +'<select class="inp" style="width:100%" data-action="setForm" data-key="tgiIgualA"><option value="">— No comparte boleta —</option>'
+        +otras.map(x=>'<option value="'+x._id+'"'+(f.tgiIgualA===x._id?" selected":"")+'>'+nombreInmueble(x)+'</option>').join("")+'</select></div>';
+    })()
     +'<div style="grid-column:1/-1"><label class="fl">Descripcion / Observaciones</label>'
     +'<textarea class="inp" style="width:100%;height:60px;resize:vertical" data-action="setForm" data-key="descripcion">'+(f.descripcion||"")+'</textarea></div>'
     +'</div>'
@@ -3192,7 +3199,7 @@ document.addEventListener("click",e=>{
   else if(action==="setupDescartar"){S.setupCambios={};render();}
   else if(action==="cobranzaBuscar"){S.filtros.cobranzaBuscar=t.value;if(typeof renderParcial==="function")renderParcial();else render();}
   else if(action==="setAlquilerCobro"){S.form.alquiler=+(t.value||0);if(typeof updateResumen==="function")updateResumen();}
-  else if(action==="volverInquilinos"){S.inquilinoActivo=null;render();}else if(action==="editarInquilino"){abrirEditarInquilino(t.dataset.nombre);}else if(action==="guardarInquilino"){guardarInquilino();}else if(action==="editarPropietario"){abrirEditarPropietario(t.dataset.nombre);}else if(action==="nuevaPropiedad"){abrirModalPropiedad(t.dataset.nombre);}else if(action==="editarPropiedad"){abrirModalPropiedad(t.dataset.nombre,t.dataset.id);}else if(action==="eliminarPropiedad"){eliminarPropiedadInmueble(t.dataset.id);}else if(action==="confirmarGuardarPropiedad"){const f2=S.form;if(!f2.direccion){toast("La direccion es obligatoria",false);return;}guardarPropiedadInmueble({propietarioNombre:f2.propietarioNombre,direccion:f2.direccion,tipo:f2.tipo||"Casa",descripcion:f2.descripcion||"",superficie:f2.tipo==="Campo"?"":(f2.superficie||""),ambientes:f2.tipo==="Campo"?"":(f2.ambientes||""),hectareas:f2.tipo==="Campo"?(+f2.hectareas||0):0,alias:(f2.alias||"").trim(),conceptosGasto:String(f2.conceptosGasto||"").split(",").map(function(x){return x.trim();}).filter(Boolean),noPagaInquilino:[f2.noPagaTGI?"TGI":"",f2.noPagaAgua?"Agua":""].filter(Boolean)},S.editarPropiedadId).then(function(){S.modal=null;S.editarPropiedadId=null;toast("Propiedad guardada");render();});}else if(action==="guardarPropietario"){guardarPropietario();}else if(action==="abrirPropietario"){S.propietarioActivo=t.dataset.nombre;S.liqSeleccion={};Promise.all([cargarPendientesProp(t.dataset.nombre),cargarSaldoProp(t.dataset.nombre),cargarPropiedadesInmuebles(),cargarAjustesProp(t.dataset.nombre)]).then(()=>render());render();}else if(action==="volverPropietarios"){S.propietarioActivo=null;render();}else if(action==="toggleLiqMes"){const nm=t.dataset.nombre;const ms=t.dataset.mes;if(!S.liqSeleccion[nm])S.liqSeleccion[nm]={};S.liqSeleccion[nm][ms]=S.liqSeleccion[nm][ms]===false?true:false;render();}else if(action==="generarLiquidacion"){generarLiquidacionProp(t.dataset.nombre);}else if(action==="reimprimirLiq"){reimprimirLiquidacion(t.dataset.ref,t.dataset.nombre);}
+  else if(action==="volverInquilinos"){S.inquilinoActivo=null;render();}else if(action==="editarInquilino"){abrirEditarInquilino(t.dataset.nombre);}else if(action==="guardarInquilino"){guardarInquilino();}else if(action==="editarPropietario"){abrirEditarPropietario(t.dataset.nombre);}else if(action==="nuevaPropiedad"){abrirModalPropiedad(t.dataset.nombre);}else if(action==="editarPropiedad"){abrirModalPropiedad(t.dataset.nombre,t.dataset.id);}else if(action==="eliminarPropiedad"){eliminarPropiedadInmueble(t.dataset.id);}else if(action==="confirmarGuardarPropiedad"){const f2=S.form;if(!f2.direccion){toast("La direccion es obligatoria",false);return;}guardarPropiedadInmueble({propietarioNombre:f2.propietarioNombre,direccion:f2.direccion,tipo:f2.tipo||"Casa",descripcion:f2.descripcion||"",superficie:f2.tipo==="Campo"?"":(f2.superficie||""),ambientes:f2.tipo==="Campo"?"":(f2.ambientes||""),hectareas:f2.tipo==="Campo"?(+f2.hectareas||0):0,alias:(f2.alias||"").trim(),conceptosGasto:String(f2.conceptosGasto||"").split(",").map(function(x){return x.trim();}).filter(Boolean),noPagaInquilino:[f2.noPagaTGI?"TGI":"",f2.noPagaAgua?"Agua":""].filter(Boolean),tgiIgualA:f2.tgiIgualA||""},S.editarPropiedadId).then(function(){S.modal=null;S.editarPropiedadId=null;toast("Propiedad guardada");render();});}else if(action==="guardarPropietario"){guardarPropietario();}else if(action==="abrirPropietario"){S.propietarioActivo=t.dataset.nombre;S.liqSeleccion={};Promise.all([cargarPendientesProp(t.dataset.nombre),cargarSaldoProp(t.dataset.nombre),cargarPropiedadesInmuebles(),cargarAjustesProp(t.dataset.nombre)]).then(()=>render());render();}else if(action==="volverPropietarios"){S.propietarioActivo=null;render();}else if(action==="toggleLiqMes"){const nm=t.dataset.nombre;const ms=t.dataset.mes;if(!S.liqSeleccion[nm])S.liqSeleccion[nm]={};S.liqSeleccion[nm][ms]=S.liqSeleccion[nm][ms]===false?true:false;render();}else if(action==="generarLiquidacion"){generarLiquidacionProp(t.dataset.nombre);}else if(action==="reimprimirLiq"){reimprimirLiquidacion(t.dataset.ref,t.dataset.nombre);}
   else if(action==="eliminarLiquidacion"){eliminarLiquidacion(t.dataset.ref,t.dataset.nombre);}
   else if(action==="serviciosMonto"){S_SERVICIOS_VALORES[t.dataset.key]=t.value;}
   else if(action==="serviciosGuardarTodos"){serviciosGuardarTodos();}
@@ -3620,6 +3627,18 @@ function conceptosDePropiedad(p){
 // se le cobran al inquilino NO pasan al propietario: quedan para pagar la boleta.
 function agenciaPagaServicios(nombre){return propiedadesAdministradas(nombre).length>0;}
 function dirBase(s){return normDireccion(s).replace(/\s*-\s*local.*$/,"").trim();}
+// En la grilla, los locales alquilados de una misma dirección van en UNA fila (llega una sola boleta):
+// "Av. Libertad N° 701 (Local 1 y Local 2)". En las tarjetas de propiedades siguen separados.
+function grupoGrilla(prop){
+  const solo={principal:prop,ids:[prop._id],props:[prop],label:nombreInmueble(prop)};
+  if(prop.estadoAlquiler==="administrada")return solo;
+  const hermanos=propiedadesDelPropietario(prop.propietarioNombre||"").filter(x=>!x._eliminado&&x.estadoAlquiler!=="administrada"&&!propFueraDeAlquiler(x)&&dirBase(x.direccion)===dirBase(prop.direccion))
+    .sort((a,b)=>(a.direccion||"").localeCompare(b.direccion||""));
+  if(hermanos.length<2)return solo;
+  const base=(hermanos[0].direccion||"").replace(/\s*-\s*local.*$/i,"");
+  const locs=hermanos.map(x=>((x.direccion||"").match(/local\s*\S+/i)||[x.direccion])[0]);
+  return {principal:hermanos[0],ids:hermanos.map(x=>x._id),props:hermanos,label:base+" ("+locs.join(" y ")+")"};
+}
 // Propiedad del propietario para una dirección: primero la exacta ("... - Local 1"), y solo si no hay,
 // la de la misma calle y número. Así dos locales en la misma dirección no se mezclan.
 function propiedadDeDireccion(nombre,dir){
@@ -3638,7 +3657,7 @@ function serviciosDeInquilinos(pagos){
       if(!cn||!((+it.monto||0)>0))return;
       // Mismo nombre de inmueble que en la grilla, para que en el comprobante cada propiedad salga una sola vez
       const prop=propiedadDeDireccion(p.propietarioNombre,p.direccion);
-      out.push({inmueble:prop?nombreInmueble(prop):(p.direccion||""),concepto:cn,mes:p.mes,monto:+it.monto,inquilino:p.inquilino||""});
+      out.push({inmueble:prop?grupoGrilla(prop).label:(p.direccion||""),concepto:cn,mes:p.mes,monto:+it.monto,inquilino:p.inquilino||""});
     });
   });
   return out;
@@ -3660,12 +3679,15 @@ function renderGastosAdministradas(nombre){
   const columnas=[];props.forEach(p=>concProp(p).forEach(cn=>{if(!columnas.includes(cn))columnas.push(cn);}));
   const totCol={};let totGeneral=0;
   const pagosMes=S.pagos.filter(x=>x.propietarioNombre===nombre&&x.mes===mes&&!x._eliminado&&x.estado==="cobrado");
-  const filas=props.map(function(p){
+  const grupos=[];const vistos=new Set();
+  props.forEach(function(pr){if(vistos.has(pr._id))return;const g=grupoGrilla(pr);g.ids.forEach(id=>vistos.add(id));grupos.push(g);});
+  const filas=grupos.map(function(g){
+    const p=g.principal;
     let totFila=0;
     const alquilada=p.estadoAlquiler!=="administrada";
     let delInq=[];
     if(alquilada){
-      const contsP=S.contratos.filter(c=>c.propietarioNombre===nombre&&!c._eliminado&&(c.estado==="activo"||!c.estado)&&(propiedadDeDireccion(nombre,c.direccion)||{})._id===p._id);
+      const contsP=S.contratos.filter(c=>c.propietarioNombre===nombre&&!c._eliminado&&(c.estado==="activo"||!c.estado)&&g.ids.includes((propiedadDeDireccion(nombre,c.direccion)||{})._id));
       contsP.forEach(function(c){
         const pago=pagosMes.find(x=>x.contratoId===c._id);
         if(pago){serviciosDeInquilinos([pago]).forEach(x=>delInq.push({...x,estado:"cobrado"}));return;}
@@ -3675,7 +3697,22 @@ function renderGastosAdministradas(nombre){
     }
     const celdas=columnas.map(function(cn){
       if(!concProp(p).includes(cn))return '<td style="text-align:right;color:var(--gris4)">—</td>';
-      const aCargoDueno=(p.noPagaInquilino||[]).includes(cn);
+      const aCargoDueno=g.props.some(x=>(x.noPagaInquilino||[]).includes(cn));
+      if(cn==="TGI"&&p.tgiIgualA){
+        const x=(S.propiedadesInmuebles||[]).find(z=>z._id===p.tgiIgualA);
+        const gx=x?grupoGrilla(x):null;
+        let v=0,est=new Set();
+        if(gx){
+          S.contratos.filter(c=>c.propietarioNombre===nombre&&!c._eliminado&&(c.estado==="activo"||!c.estado)&&gx.ids.includes((propiedadDeDireccion(nombre,c.direccion)||{})._id)).forEach(function(c){
+            const pago=pagosMes.find(q=>q.contratoId===c._id);
+            const its=pago?(pago.itemsCobro||[]):(((S_GPEND_PROP[nombre]||{})[c._id]||{})[mes]||[]);
+            its.forEach(it=>{if(conceptoServicio(it.desc)==="TGI"&&(+it.monto||0)>0){v+=+it.monto;est.add(pago?"cobrado":"a cobrar");}});
+          });
+        }
+        totFila+=v;totCol[cn]=(totCol[cn]||0)+v;
+        return '<td style="text-align:right">'+(v?monedaC(v):'<span style="font-size:10px;color:var(--gris4)">no cargado</span>')
+          +'<div style="font-size:9px;color:var(--naranja)">50% de la boleta, igual a '+(gx?gx.label:"la otra propiedad")+' · a cargo del dueño</div></td>';
+      }
       if(alquilada&&(cn==="TGI"||cn==="Agua")&&!aCargoDueno){
         const xs=delInq.filter(x=>x.concepto===cn);
         const v=xs.reduce((s2,x)=>s2+x.monto,0);
@@ -3684,13 +3721,15 @@ function renderGastosAdministradas(nombre){
         const lbl=est.length>1?"parte cobrado, parte a cobrar":(est[0]==="cobrado"?"cobrado al inquilino":"cargado, a cobrar");
         return '<td style="text-align:right">'+(v?monedaC(v)+'<div style="font-size:9px;color:'+(est.length===1&&est[0]==="cobrado"?"var(--celeste)":"var(--naranja)")+'">'+lbl+'</div>':'<span style="font-size:10px;color:var(--gris4)">no cargado</span>')+'</td>';
       }
-      const ya=pend.find(a=>a.propiedadId===p._id&&a.concepto===cn);
+      const ya=pend.find(a=>g.ids.includes(a.propiedadId)&&a.concepto===cn);
       const v=ya?Math.abs(ya.monto):0;totFila+=v;totCol[cn]=(totCol[cn]||0)+v;
-      return '<td style="text-align:right"><input class="inp ga-input" type="number" min="0" step="0.01" style="width:130px;text-align:right" data-pid="'+p._id+'" data-concepto="'+cn.replace(/"/g,"&quot;")+'" value="'+(ya?v:"")+'" placeholder="$">'
+      return '<td style="text-align:right"><input class="inp ga-input" type="number" min="0" step="0.01" style="width:130px;text-align:right" data-pid="'+p._id+'" data-label="'+g.label.replace(/"/g,"&quot;")+'" data-concepto="'+cn.replace(/"/g,"&quot;")+'" value="'+(ya?v:"")+'" placeholder="$">'
         +(alquilada&&aCargoDueno?'<div style="font-size:9px;color:var(--naranja)">el inquilino no lo paga: a cargo del dueño</div>':'')+'</td>';
     }).join("");
     totGeneral+=totFila;
     const alq=p.estadoAlquiler!=="administrada";
+    if(g.props.length>1)return '<tr><td><div style="font-weight:600">'+g.label+'</div><div style="font-size:10px;color:var(--celeste)">Alquilada · una sola boleta</div></td>'+celdas
+      +'<td style="text-align:right;font-weight:600">'+(totFila?monedaC(totFila):"—")+'</td></tr>';
     return '<tr><td><div style="font-weight:600">'+(p.alias||p.direccion||"")+'</div>'+(p.alias?'<div style="font-size:10px;color:var(--gris3)">'+(p.direccion||"")+'</div>':'')+(alq?'<div style="font-size:10px;color:var(--celeste)">Alquilada</div>':'')+'</td>'+celdas
       +'<td style="text-align:right;font-weight:600">'+(totFila?monedaC(totFila):"—")+'</td></tr>';
   }).join("");
@@ -3721,8 +3760,9 @@ async function guardarGastosAdministradas(nombre){
       continue;
     }
     if(!(monto>0))continue;
-    const data={propietarioNombre:nombre,fecha:hoy(),tipo:"gasto_inmueble",propiedadId:p._id,inmueble:nombreInmueble(p),concepto:cn,mes,
-      descripcion:cn+" "+mesNombre(mes)+" — "+nombreInmueble(p),monto:-monto,liquidacionRef:null,_eliminado:false};
+    const lbl=el.dataset.label||nombreInmueble(p);
+    const data={propietarioNombre:nombre,fecha:hoy(),tipo:"gasto_inmueble",propiedadId:p._id,inmueble:lbl,concepto:cn,mes,
+      descripcion:cn+" "+mesNombre(mes)+" — "+lbl,monto:-monto,liquidacionRef:null,_eliminado:false};
     const id=await fbAdd("ajustes_prop",data);
     if(id){if(!S_AJUSTES_PROP[nombre])S_AJUSTES_PROP[nombre]=[];S_AJUSTES_PROP[nombre].unshift({...data,_id:id});n++;}
   }
@@ -3747,6 +3787,24 @@ function textoPctComision(pagos,prop){
   const pcts=[...new Set((pagos||[]).map(p=>pctComision(prop,p.mes)))];
   if(pcts.length<=1)return (pcts.length?pcts[0]:(prop&&prop.comisionAgencia!=null?prop.comisionAgencia:5))+"%";
   return prop.comisionAnterior+"% hasta "+mesNombre(mesPrevio(prop.comisionDesde))+" · "+prop.comisionAgencia+"% desde "+mesNombre(prop.comisionDesde);
+}
+// Boleta de TGI compartida: la propiedad con tgiIgualA=<id> paga lo mismo que se le cobra al inquilino
+// de esa otra propiedad (ej: Kaul 64 = 50% de la boleta que paga Mohlinger en Kaul 56). Esa mitad
+// la paga la inmobiliaria y sale del alquiler del dueño.
+function tgiCompartidos(nombre,retenidos){
+  const out=[];
+  const props=propiedadesDelPropietario(nombre).filter(x=>!x._eliminado&&x.tgiIgualA);
+  props.forEach(function(y){
+    const x=(S.propiedadesInmuebles||[]).find(z=>z._id===y.tgiIgualA);if(!x)return;
+    const lx=grupoGrilla(x).label;
+    retenidos.filter(r=>r.concepto==="TGI"&&r.inmueble===lx).forEach(function(r){
+      out.push({inmueble:grupoGrilla(y).label,concepto:"TGI",mes:r.mes,monto:r.monto,de:lx});
+    });
+  });
+  return out;
+}
+function compartidosComoAjustes(c){
+  return (c||[]).map(x=>({tipo:"gasto_inmueble",inmueble:x.inmueble,concepto:"TGI",mes:x.mes,monto:-x.monto,nota:"50% de la boleta compartida con "+x.de}));
 }
 function retenidosComoAjustes(ret){
   return (ret||[]).map(x=>({tipo:"gasto_inmueble",inmueble:x.inmueble,concepto:x.concepto+" (cobrado al inquilino)",mes:x.mes,monto:-x.monto}));
@@ -4648,7 +4706,8 @@ function renderFichaPropietario(nombre, prop){
   const totalAjustesPendFicha=ajustesPendFicha.reduce(function(s,a){return s+(a.monto||0);},0);
   // Saldo anterior
   const saldoAnterior=(S_SALDO_PROP[nombre]&&S_SALDO_PROP[nombre].monto)||0;
-  const totalRetenidosFicha=agenciaPagaServicios(nombre)?serviciosDeInquilinos(pagosSel).reduce((s2,x)=>s2+x.monto,0):0;
+  const _retF=agenciaPagaServicios(nombre)?serviciosDeInquilinos(pagosSel):[];
+  const totalRetenidosFicha=_retF.reduce((s2,x)=>s2+x.monto,0)+tgiCompartidos(nombre,_retF).reduce((s2,x)=>s2+x.monto,0);
   const netoConSaldo=netoSel+saldoAnterior+totalAjustesPendFicha-totalRetenidosFicha;
   const saldoInfoHtml=(function(){
     var rows='';
@@ -4981,7 +5040,9 @@ async function generarLiquidacionProp(nombre){
   const retieneServicios=agenciaPagaServicios(nombre);
   const retenidos=retieneServicios?serviciosDeInquilinos(pagosSel):[];
   const totalRetenidos=retenidos.reduce((s2,x)=>s2+x.monto,0);
-  const netoAEntregar=netoSinSaldo+saldoAnterior+totalAjustesPendLiq-totalRetenidos;
+  const compartidos=retieneServicios?tgiCompartidos(nombre,retenidos):[];
+  const totalCompartidos=compartidos.reduce((s2,x)=>s2+x.monto,0);
+  const netoAEntregar=netoSinSaldo+saldoAnterior+totalAjustesPendLiq-totalRetenidos-totalCompartidos;
 
   // El cobrador puede ajustar manualmente cuánto entregó realmente (cambio exacto,
   // redondeo de billetes, etc.) — la diferencia queda como nuevo saldo para el mes que viene.
@@ -4994,14 +5055,14 @@ async function generarLiquidacionProp(nombre){
   // ── PDF ──────────────────────────────────────────────────────────────────
   dibujarPDFLiquidacion({
     nombre,mesesSel,propiedades,totalBruto,comPct,comision,
-    saldoAnterior,saldoAnteriorDesconocido:false,ajustes:ajustesPendLiq.concat(retenidosComoAjustes(retenidos)),
+    saldoAnterior,saldoAnteriorDesconocido:false,ajustes:ajustesPendLiq.concat(retenidosComoAjustes(retenidos)).concat(compartidosComoAjustes(compartidos)),
     netoAEntregar,montoEntregado,nuevoSaldo,reparto
   });
 
   // ── Marcar pagos como liquidados y registrar la referencia ───────────────
   const ref=nombre+"_"+mesesSel.join("-")+"_"+Date.now();
   const fechaLiq=hoy();
-  const liqSnap={saldoAnterior,montoEntregado,nuevoSaldo,comPct,comision,reparto,retieneServicios,totalRetenidos};
+  const liqSnap={saldoAnterior,montoEntregado,nuevoSaldo,comPct,comision,reparto,retieneServicios,totalRetenidos,totalCompartidos};
   await Promise.all(pagosSel.map(p=>fbUpd(p._entrega?"entregas":"pagos",p._id,{liquidadoProp:true,liquidacionRef:ref,fechaLiquidacion:fechaLiq,liqSnap})));
   S.pagos=S.pagos.map(p=>pagosSel.some(ps=>!ps._entrega&&ps._id===p._id)?{...p,liquidadoProp:true,liquidacionRef:ref,fechaLiquidacion:fechaLiq,liqSnap}:p);
   S.entregas=(S.entregas||[]).map(e=>pagosSel.some(ps=>ps._entrega&&ps._id===e._id)?{...e,liquidadoProp:true,liquidacionRef:ref,fechaLiquidacion:fechaLiq,liqSnap}:e);
@@ -5064,11 +5125,12 @@ async function reimprimirLiquidacion(ref, nombre){
   // desconocido (liquidación vieja, previa al arreglo) no se suma — y se avisa,
   // para no mostrar en silencio un neto que puede diferir del original.
   const retenidosR=(liqSnap&&liqSnap.retieneServicios)?serviciosDeInquilinos(pagosSel):[];
-  const netoAEntregar=totalBruto-comision+(saldoAnteriorDesconocido?0:saldoAnterior)+totalAjustes-retenidosR.reduce((s2,x)=>s2+x.monto,0);
+  const compartidosR=(liqSnap&&liqSnap.totalCompartidos)?tgiCompartidos(nombre,retenidosR):[];
+  const netoAEntregar=totalBruto-comision+(saldoAnteriorDesconocido?0:saldoAnterior)+totalAjustes-retenidosR.reduce((s2,x)=>s2+x.monto,0)-compartidosR.reduce((s2,x)=>s2+x.monto,0);
 
   dibujarPDFLiquidacion({
     nombre,mesesSel,propiedades,totalBruto,comPct,comision,
-    saldoAnterior,saldoAnteriorDesconocido,ajustes:ajustes.concat(retenidosComoAjustes(retenidosR)),
+    saldoAnterior,saldoAnteriorDesconocido,ajustes:ajustes.concat(retenidosComoAjustes(retenidosR)).concat(compartidosComoAjustes(compartidosR)),
     netoAEntregar,montoEntregado,nuevoSaldo,reparto:liqSnap&&liqSnap.reparto
   });
 
