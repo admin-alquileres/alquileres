@@ -3620,6 +3620,12 @@ function conceptosDePropiedad(p){
 // se le cobran al inquilino NO pasan al propietario: quedan para pagar la boleta.
 function agenciaPagaServicios(nombre){return propiedadesAdministradas(nombre).length>0;}
 function dirBase(s){return normDireccion(s).replace(/\s*-\s*local.*$/,"").trim();}
+// Propiedad del propietario para una dirección: primero la exacta ("... - Local 1"), y solo si no hay,
+// la de la misma calle y número. Así dos locales en la misma dirección no se mezclan.
+function propiedadDeDireccion(nombre,dir){
+  const ps=propiedadesDelPropietario(nombre||"").filter(pr=>!pr._eliminado);
+  return ps.find(pr=>normDireccion(pr.direccion)===normDireccion(dir))||ps.find(pr=>dirBase(pr.direccion)===dirBase(dir))||null;
+}
 function conceptoServicio(desc){const d=(desc||"").toLowerCase();if(/\btgi\b|tasa/.test(d))return "TGI";if(/agua/.test(d))return "Agua";return "";}
 // TGI y Agua cobrados a los inquilinos en estos pagos: [{inmueble, concepto, mes, monto, inquilino}]
 function serviciosDeInquilinos(pagos){
@@ -3631,7 +3637,7 @@ function serviciosDeInquilinos(pagos){
       const cn=conceptoServicio(it.desc);
       if(!cn||!((+it.monto||0)>0))return;
       // Mismo nombre de inmueble que en la grilla, para que en el comprobante cada propiedad salga una sola vez
-      const prop=propiedadesDelPropietario(p.propietarioNombre||"").find(pr=>!pr._eliminado&&dirBase(pr.direccion)===dirBase(p.direccion));
+      const prop=propiedadDeDireccion(p.propietarioNombre,p.direccion);
       out.push({inmueble:prop?nombreInmueble(prop):(p.direccion||""),concepto:cn,mes:p.mes,monto:+it.monto,inquilino:p.inquilino||""});
     });
   });
@@ -3659,7 +3665,7 @@ function renderGastosAdministradas(nombre){
     const alquilada=p.estadoAlquiler!=="administrada";
     let delInq=[];
     if(alquilada){
-      const contsP=S.contratos.filter(c=>c.propietarioNombre===nombre&&!c._eliminado&&(c.estado==="activo"||!c.estado)&&dirBase(c.direccion)===dirBase(p.direccion));
+      const contsP=S.contratos.filter(c=>c.propietarioNombre===nombre&&!c._eliminado&&(c.estado==="activo"||!c.estado)&&(propiedadDeDireccion(nombre,c.direccion)||{})._id===p._id);
       contsP.forEach(function(c){
         const pago=pagosMes.find(x=>x.contratoId===c._id);
         if(pago){serviciosDeInquilinos([pago]).forEach(x=>delInq.push({...x,estado:"cobrado"}));return;}
