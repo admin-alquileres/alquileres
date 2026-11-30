@@ -3664,7 +3664,7 @@ function renderGastosAdministradas(nombre){
       });
     }
     const celdas=columnas.map(function(cn){
-      if(!concProp(p).includes(cn))return '<td style="text-align:center;color:var(--gris4)">—</td>';
+      if(!concProp(p).includes(cn))return '<td style="text-align:right;color:var(--gris4)">—</td>';
       if(alquilada&&(cn==="TGI"||cn==="Agua")){
         const xs=delInq.filter(x=>x.concepto===cn);
         const v=xs.reduce((s2,x)=>s2+x.monto,0);
@@ -3675,7 +3675,7 @@ function renderGastosAdministradas(nombre){
       }
       const ya=pend.find(a=>a.propiedadId===p._id&&a.concepto===cn);
       const v=ya?Math.abs(ya.monto):0;totFila+=v;totCol[cn]=(totCol[cn]||0)+v;
-      return '<td><input class="inp ga-input" type="number" min="0" step="0.01" style="width:120px;text-align:right" data-pid="'+p._id+'" data-concepto="'+cn.replace(/"/g,"&quot;")+'" value="'+(ya?v:"")+'" placeholder="$"></td>';
+      return '<td style="text-align:right"><input class="inp ga-input" type="number" min="0" step="0.01" style="width:130px;text-align:right" data-pid="'+p._id+'" data-concepto="'+cn.replace(/"/g,"&quot;")+'" value="'+(ya?v:"")+'" placeholder="$"></td>';
     }).join("");
     totGeneral+=totFila;
     const alq=p.estadoAlquiler!=="administrada";
@@ -3690,7 +3690,7 @@ function renderGastosAdministradas(nombre){
     +'<div style="font-size:14px;font-weight:700;color:var(--naranja)">🧾 Impuestos y servicios que pagamos por la propietaria</div>'
     +'<div style="display:flex;gap:6px;align-items:center"><label class="fl" style="margin:0">Mes</label><input class="inp" type="month" value="'+mes+'" data-action="gastosAdmMes" style="width:160px"></div></div>'
     +'<div style="font-size:11px;color:var(--gris3);margin-bottom:10px">Pagamos ATER, TGI y Agua de todas las propiedades. En las alquiladas, el TGI y el Agua se completan solos con lo que se le cobra a cada inquilino (esa plata queda para pagar la boleta). A mano se carga el ATER de todas y el TGI y Agua de las que solo administramos: eso se descuenta del alquiler neto de la propietaria. Abajo, el total a pagar de cada impuesto.</div>'
-    +'<div class="tw"><table><thead><tr><th>Inmueble</th>'+columnas.map(cn=>'<th>'+cn+'</th>').join("")+'<th style="text-align:right">Total</th></tr></thead><tbody>'+filas+pie+'</tbody></table></div>'
+    +'<div class="tw"><table><thead><tr><th>Inmueble</th>'+columnas.map(cn=>'<th style="text-align:right">'+cn+'</th>').join("")+'<th style="text-align:right">Total</th></tr></thead><tbody>'+filas+pie+'</tbody></table></div>'
     +'<div style="text-align:right;margin-top:10px"><button class="btn naranja" data-action="gastosAdmGuardar">💾 Guardar gastos de '+mesNombre(mes)+'</button></div></div>';
 }
 async function guardarGastosAdministradas(nombre){
