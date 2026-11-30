@@ -4831,7 +4831,7 @@ function dibujarPDFLiquidacion(datos){
   if(y>250){doc.addPage();y=18;}
   doc.setDrawColor(20,20,20);doc.setLineWidth(0.4);doc.line(12,y,198,y);y+=6;
   doc.setFont("helvetica","normal");doc.setFontSize(9.5);doc.setTextColor(40,40,40);
-  doc.text("Total general (alquileres + gastos)",12,y);doc.text(moneda(totalBruto),198,y,{align:"right"});y+=6;
+  doc.text("Total cobrado (alquileres + gastos cobrados a inquilinos)",12,y);doc.text(moneda(totalBruto),198,y,{align:"right"});y+=6;
   doc.setTextColor(180,30,30);
   doc.text("Comision agencia ("+(typeof comPct==="number"?comPct+"%":comPct)+" s/ alquileres)",12,y);doc.text("- "+moneda(comision),198,y,{align:"right"});y+=6;
   if(!saldoAnteriorDesconocido&&saldoAnterior!==0){
@@ -4839,27 +4839,49 @@ function dibujarPDFLiquidacion(datos){
     doc.text("Saldo mes anterior ("+(saldoAnterior>0?"a favor":"en contra")+")",12,y);
     doc.text((saldoAnterior>0?"+ ":"- ")+moneda(Math.abs(saldoAnterior)),198,y,{align:"right"});y+=6;
   }
-  // Gastos de inmuebles administrados, agrupados por inmueble
+  // Impuestos y servicios pagados por cuenta del propietario: tabla igual a la grilla
+  // (una fila por inmueble, una columna por impuesto), y debajo cuánto salió de cada lado.
   const _gastosInm=(ajustes||[]).filter(function(a){return a.tipo==="gasto_inmueble";});
   if(_gastosInm.length){
-    if(y>240){doc.addPage();y=18;}
-    doc.setFont("helvetica","bold");doc.setFontSize(9.5);doc.setTextColor(20,20,20);
-    doc.text("IMPUESTOS Y SERVICIOS PAGADOS POR CUENTA DEL PROPIETARIO",12,y);y+=6;
-    const _porInm={};_gastosInm.forEach(function(a){const k=a.inmueble||"Inmueble";(_porInm[k]=_porInm[k]||[]).push(a);});
-    let _totG=0;
-    Object.keys(_porInm).sort().forEach(function(k){
-      if(y>265){doc.addPage();y=18;}
-      doc.setFont("helvetica","bold");doc.setFontSize(9);doc.setTextColor(50,50,50);doc.text(k,14,y);y+=5;
-      doc.setFont("helvetica","normal");
-      _porInm[k].sort(function(a,b){return (a.mes||"").localeCompare(b.mes||"")||(a.concepto||"").localeCompare(b.concepto||"");}).forEach(function(a){
-        doc.setTextColor(180,30,30);
-        doc.text("  "+(a.concepto||"Gasto")+(a.mes?" ("+mesNombre(a.mes)+")":""),16,y);
-        doc.text("- "+monedaC(Math.abs(a.monto||0)),198,y,{align:"right"});y+=5;_totG+=Math.abs(a.monto||0);
-      });
-      y+=1;
+    const _base=c=>String(c||"Gasto").replace(/\s*\(cobrado al inquilino\)\s*$/,"");
+    const _orden=["ATER","TGI","Agua"];
+    const _cols=[...new Set(_gastosInm.map(a=>_base(a.concepto)))].sort((a,b)=>{const ia=_orden.indexOf(a),ib=_orden.indexOf(b);return (ia<0?99:ia)-(ib<0?99:ib)||a.localeCompare(b);});
+    const _filas={};let _totInq=0,_totProp=0;const _totCol={};
+    _gastosInm.forEach(function(a){
+      const k=a.inmueble||"Inmueble",c=_base(a.concepto),m=Math.abs(a.monto||0),inq=/cobrado al inquilino/.test(a.concepto||"");
+      if(!_filas[k])_filas[k]={};if(!_filas[k][c])_filas[k][c]={m:0,inq:false};
+      _filas[k][c].m+=m;if(inq)_filas[k][c].inq=true;
+      _totCol[c]=(_totCol[c]||0)+m;if(inq)_totInq+=m;else _totProp+=m;
     });
-    doc.setFont("helvetica","bold");doc.setTextColor(180,30,30);doc.text("Total impuestos y servicios",14,y);doc.text("- "+monedaC(_totG),198,y,{align:"right"});y+=8;
-    doc.setFont("helvetica","normal");doc.setFontSize(9);
+    const _meses=[...new Set(_gastosInm.map(a=>a.mes).filter(Boolean))].sort().map(m=>mesNombre(m)).join(", ");
+    const _xs=_cols.map((c,ix)=>198-(_cols.length-ix)*30);
+    const _fila=function(lbl,vals,tot,bold){
+      if(y>272){doc.addPage();y=18;}
+      doc.setFont("helvetica",bold?"bold":"normal");doc.setFontSize(8.5);doc.setTextColor(40,40,40);
+      doc.text(String(lbl).substring(0,48),14,y);
+      vals.forEach((v,ix)=>doc.text(v,_xs[ix],y,{align:"right"}));
+      doc.text(tot,198,y,{align:"right"});y+=5;
+    };
+    if(y>230){doc.addPage();y=18;}
+    y+=2;doc.setFont("helvetica","bold");doc.setFontSize(9.5);doc.setTextColor(20,20,20);
+    doc.text("IMPUESTOS Y SERVICIOS PAGADOS POR CUENTA DEL PROPIETARIO",12,y);
+    doc.setFont("helvetica","normal");doc.setFontSize(8);doc.setTextColor(110,110,110);doc.text(_meses,198,y,{align:"right"});y+=5;
+    doc.setFillColor(240,240,240);doc.rect(12,y-4,186,6,"F");
+    _fila("Inmueble",_cols,"Total",true);
+    Object.keys(_filas).sort().forEach(function(k){
+      let t=0;
+      const vals=_cols.map(function(c){const x=_filas[k][c];if(!x)return "-";t+=x.m;return monedaC(x.m)+(x.inq?" *":"");});
+      _fila(k,vals,monedaC(t),false);
+    });
+    doc.setDrawColor(150,150,150);doc.setLineWidth(0.3);doc.line(12,y-3,198,y-3);y+=1;
+    _fila("Total",_cols.map(c=>monedaC(_totCol[c]||0)),monedaC(_totInq+_totProp),true);
+    doc.setFont("helvetica","italic");doc.setFontSize(7.5);doc.setTextColor(110,110,110);
+    if(_totInq)doc.text("* Pagado con lo cobrado al inquilino (TGI y Agua de las propiedades alquiladas).",14,y);
+    y+=6;
+    // Cómo impacta en el neto
+    doc.setFont("helvetica","normal");doc.setFontSize(9.5);doc.setTextColor(180,30,30);
+    if(_totInq){doc.text("Servicios pagados con lo cobrado a los inquilinos",12,y);doc.text("- "+monedaC(_totInq),198,y,{align:"right"});y+=6;}
+    if(_totProp){doc.text("Impuestos y servicios descontados del alquiler del propietario",12,y);doc.text("- "+monedaC(_totProp),198,y,{align:"right"});y+=6;}
   }
   (ajustes||[]).filter(function(a){return a.tipo!=="gasto_inmueble";}).forEach(function(a){
     if(y>265){doc.addPage();y=18;}
