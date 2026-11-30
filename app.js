@@ -2519,7 +2519,7 @@ function renderModalEditarPropiedad(){
       :'<div><label class="fl">Superficie (m2)</label>'+inp("superficie","number")+'</div>')
     +(f.tipo==="Campo"?"":'<div><label class="fl">Ambientes</label>'+inp("ambientes","number")+'</div>')
     +'<div style="grid-column:1/-1"><label class="fl">Impuestos y servicios que pagamos por esta propiedad (separados por coma)</label>'+inp("conceptosGasto")
-    +'<div style="font-size:10px;color:var(--gris3);margin-top:3px">Solo para propiedades que administramos sin alquilar. Ej: TGI, Agua, ATER</div></div>'
+    +'<div style="font-size:10px;color:var(--gris3);margin-top:3px">Lo que paga la inmobiliaria por cuenta del dueño. Ej: ATER (alquiladas) o TGI, Agua, ATER (solo administración)</div></div>'
     +'<div style="grid-column:1/-1"><label class="fl">Descripcion / Observaciones</label>'
     +'<textarea class="inp" style="width:100%;height:60px;resize:vertical" data-action="setForm" data-key="descripcion">'+(f.descripcion||"")+'</textarea></div>'
     +'</div>'
@@ -3589,36 +3589,82 @@ async function cargarAjustesProp(nombre){
 // así se descuentan solos en la próxima liquidación del propietario.
 let S_GASTOS_ADM_MES="";
 function nombreInmueble(p){return (p.alias?p.alias+" ("+(p.direccion||"")+")":(p.direccion||""));}
-function propiedadesAdministradas(nombre){return propiedadesDelPropietario(nombre).filter(p=>!p._eliminado&&p.estadoAlquiler==="administrada");}
+// Inmuebles a los que les pagamos impuestos o servicios: los de "solo administración" y también
+// los alquilados que tengan cargado qué pagamos (ej: ATER, que nunca lo paga el inquilino).
+// Si el propietario tiene inmuebles "solo administración", en la grilla entran TODAS sus
+// propiedades: las administradas con sus conceptos y las de alquiler solo con ATER (impuesto
+// inmobiliario provincial, que siempre paga el dueño).
+function conceptosDePropiedad(p){
+  if(p.conceptosGasto&&p.conceptosGasto.length)return p.conceptosGasto;
+  return ["ATER","TGI","Agua"];
+}
+// Propietario al que la inmobiliaria le paga los impuestos y servicios de todas sus propiedades
+// (hoy: el que tiene inmuebles en "solo administración"). En las alquiladas, el TGI y el Agua que
+// se le cobran al inquilino NO pasan al propietario: quedan para pagar la boleta.
+function agenciaPagaServicios(nombre){return propiedadesAdministradas(nombre).length>0;}
+function dirBase(s){return normDireccion(s).replace(/\s*-\s*local.*$/,"").trim();}
+function conceptoServicio(desc){const d=(desc||"").toLowerCase();if(/\btgi\b|tasa/.test(d))return "TGI";if(/agua/.test(d))return "Agua";return "";}
+// TGI y Agua cobrados a los inquilinos en estos pagos: [{inmueble, concepto, mes, monto, inquilino}]
+function serviciosDeInquilinos(pagos){
+  const out=[];
+  (pagos||[]).forEach(function(p){
+    const items=p.itemsCobro||(p.extras||[]).map(e=>({tipo:"fijo",desc:e.desc,monto:+(e.monto||0)}));
+    items.forEach(function(it){
+      if(it.tipo==="gestion"||it.tipo==="honorario"||it.tipo==="saldo"||it.tipo==="deposito")return;
+      const cn=conceptoServicio(it.desc);
+      if(!cn||!((+it.monto||0)>0))return;
+      // Mismo nombre de inmueble que en la grilla, para que en el comprobante cada propiedad salga una sola vez
+      const prop=propiedadesDelPropietario(p.propietarioNombre||"").find(pr=>!pr._eliminado&&dirBase(pr.direccion)===dirBase(p.direccion));
+      out.push({inmueble:prop?nombreInmueble(prop):(p.direccion||""),concepto:cn,mes:p.mes,monto:+it.monto,inquilino:p.inquilino||""});
+    });
+  });
+  return out;
+}
+function propiedadesAdministradas(nombre){
+  const todas=propiedadesDelPropietario(nombre).filter(p=>!p._eliminado);
+  if(!todas.some(p=>p.estadoAlquiler==="administrada"))return [];
+  return todas
+    .filter(p=>p.estadoAlquiler==="administrada"||(p.conceptosGasto&&p.conceptosGasto.length)||!propFueraDeAlquiler(p))
+    .sort((a,b)=>(a.estadoAlquiler==="administrada"?0:1)-(b.estadoAlquiler==="administrada"?0:1)||(a.alias||a.direccion||"").localeCompare(b.alias||b.direccion||""));
+}
 function renderGastosAdministradas(nombre){
   const props=propiedadesAdministradas(nombre);
   if(!props.length)return "";
   const mes=S_GASTOS_ADM_MES||mesActual();
   const pend=(S_AJUSTES_PROP[nombre]||[]).filter(a=>a.tipo==="gasto_inmueble"&&!a.liquidacionRef&&!a._eliminado&&a.mes===mes);
-  const concProp=p=>(p.conceptosGasto&&p.conceptosGasto.length)?p.conceptosGasto:["ATER","TGI","Agua"];
+  const concProp=conceptosDePropiedad;
   // Columnas: todos los conceptos que tienen estos inmuebles (ATER, TGI, Agua...)
   const columnas=[];props.forEach(p=>concProp(p).forEach(cn=>{if(!columnas.includes(cn))columnas.push(cn);}));
   const totCol={};let totGeneral=0;
+  const pagosMes=S.pagos.filter(x=>x.propietarioNombre===nombre&&x.mes===mes&&!x._eliminado&&x.estado==="cobrado");
   const filas=props.map(function(p){
     let totFila=0;
+    const alquilada=p.estadoAlquiler!=="administrada";
+    const delInq=alquilada?serviciosDeInquilinos(pagosMes.filter(x=>dirBase(x.direccion)===dirBase(p.direccion))):[];
     const celdas=columnas.map(function(cn){
       if(!concProp(p).includes(cn))return '<td style="text-align:center;color:var(--gris4)">—</td>';
+      if(alquilada&&(cn==="TGI"||cn==="Agua")){
+        const v=delInq.filter(x=>x.concepto===cn).reduce((s2,x)=>s2+x.monto,0);
+        totFila+=v;totCol[cn]=(totCol[cn]||0)+v;
+        return '<td style="text-align:right">'+(v?monedaC(v)+'<div style="font-size:9px;color:var(--celeste)">cobrado al inquilino</div>':'<span style="font-size:10px;color:var(--gris4)">sin cobrar aún</span>')+'</td>';
+      }
       const ya=pend.find(a=>a.propiedadId===p._id&&a.concepto===cn);
       const v=ya?Math.abs(ya.monto):0;totFila+=v;totCol[cn]=(totCol[cn]||0)+v;
       return '<td><input class="inp ga-input" type="number" min="0" step="0.01" style="width:120px;text-align:right" data-pid="'+p._id+'" data-concepto="'+cn.replace(/"/g,"&quot;")+'" value="'+(ya?v:"")+'" placeholder="$"></td>';
     }).join("");
     totGeneral+=totFila;
-    return '<tr><td><div style="font-weight:600">'+(p.alias||p.direccion||"")+'</div>'+(p.alias?'<div style="font-size:10px;color:var(--gris3)">'+(p.direccion||"")+'</div>':'')+'</td>'+celdas
+    const alq=p.estadoAlquiler!=="administrada";
+    return '<tr><td><div style="font-weight:600">'+(p.alias||p.direccion||"")+'</div>'+(p.alias?'<div style="font-size:10px;color:var(--gris3)">'+(p.direccion||"")+'</div>':'')+(alq?'<div style="font-size:10px;color:var(--celeste)">Alquilada</div>':'')+'</td>'+celdas
       +'<td style="text-align:right;font-weight:600">'+(totFila?monedaC(totFila):"—")+'</td></tr>';
   }).join("");
-  const pie='<tr style="border-top:2px solid var(--naranja)"><td style="font-weight:700">Total '+mesNombre(mes)+'</td>'
+  const pie='<tr style="border-top:2px solid var(--naranja)"><td style="font-weight:700">Total a pagar '+mesNombre(mes)+'</td>'
     +columnas.map(cn=>'<td style="text-align:right;font-weight:600">'+(totCol[cn]?monedaC(totCol[cn]):"—")+'</td>').join("")
     +'<td style="text-align:right;font-weight:700;color:var(--naranja)">'+monedaC(totGeneral)+'</td></tr>';
   return '<div class="lcard" style="margin-bottom:16px;border:2px solid var(--naranja);background:rgba(245,166,35,.05)">'
     +'<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:6px">'
-    +'<div style="font-size:14px;font-weight:700;color:var(--naranja)">🧾 Gastos de inmuebles administrados</div>'
+    +'<div style="font-size:14px;font-weight:700;color:var(--naranja)">🧾 Impuestos y servicios que pagamos por la propietaria</div>'
     +'<div style="display:flex;gap:6px;align-items:center"><label class="fl" style="margin:0">Mes</label><input class="inp" type="month" value="'+mes+'" data-action="gastosAdmMes" style="width:160px"></div></div>'
-    +'<div style="font-size:11px;color:var(--gris3);margin-bottom:10px">Cargá lo que se pagó este mes de cada impuesto o servicio. Al guardar se da por pagado y se descuenta del neto de la próxima liquidación, detallado en el comprobante.</div>'
+    +'<div style="font-size:11px;color:var(--gris3);margin-bottom:10px">Pagamos ATER, TGI y Agua de todas las propiedades. En las alquiladas, el TGI y el Agua se completan solos con lo que se le cobra a cada inquilino (esa plata queda para pagar la boleta). A mano se carga el ATER de todas y el TGI y Agua de las que solo administramos: eso se descuenta del alquiler neto de la propietaria. Abajo, el total a pagar de cada impuesto.</div>'
     +'<div class="tw"><table><thead><tr><th>Inmueble</th>'+columnas.map(cn=>'<th>'+cn+'</th>').join("")+'<th style="text-align:right">Total</th></tr></thead><tbody>'+filas+pie+'</tbody></table></div>'
     +'<div style="text-align:right;margin-top:10px"><button class="btn naranja" data-action="gastosAdmGuardar">💾 Guardar gastos de '+mesNombre(mes)+'</button></div></div>';
 }
@@ -3664,6 +3710,9 @@ function textoPctComision(pagos,prop){
   const pcts=[...new Set((pagos||[]).map(p=>pctComision(prop,p.mes)))];
   if(pcts.length<=1)return (pcts.length?pcts[0]:(prop&&prop.comisionAgencia!=null?prop.comisionAgencia:5))+"%";
   return prop.comisionAnterior+"% hasta "+mesNombre(mesPrevio(prop.comisionDesde))+" · "+prop.comisionAgencia+"% desde "+mesNombre(prop.comisionDesde);
+}
+function retenidosComoAjustes(ret){
+  return (ret||[]).map(x=>({tipo:"gasto_inmueble",inmueble:x.inmueble,concepto:x.concepto+" (cobrado al inquilino)",mes:x.mes,monto:-x.monto}));
 }
 function propietarioDoc(nombre){return S.propietarios.find(x=>x.nombre===nombre&&!x._eliminado);}
 function calcularReparto(reparto,monto){
@@ -4533,7 +4582,7 @@ function renderFichaPropietario(nombre, prop){
     return '<div class="lcard" style="margin-bottom:10px'+(fuera?';opacity:.65':'')+'">'
       +'<div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:8px;margin-bottom:8px">'
       +'<div><div style="font-weight:600;font-size:13px">'+(p.alias?p.alias+' · ':'')+(p.direccion||"")+'</div>'
-      +(p.estadoAlquiler==="administrada"?'<div style="font-size:11px;color:var(--naranja)">Pagamos: '+((p.conceptosGasto||[]).join(", ")||"— cargalos en Editar")+'</div>':'')
+      +((p.estadoAlquiler==="administrada"||(p.conceptosGasto&&p.conceptosGasto.length))?'<div style="font-size:11px;color:var(--naranja)">Pagamos: '+((p.conceptosGasto||[]).join(", ")||"— cargalos en Editar")+'</div>':'')
       +'<div style="font-size:11px;color:var(--gris3)">'+(p.tipo||"")+(p.tipo==="Campo"?(p.hectareas?" · "+fmtNum(p.hectareas)+" ha":""):(p.superficie?" · "+p.superficie+"m2":"")+(p.ambientes?" · "+p.ambientes+" amb.":""))+'</div>'
       +(p.descripcion?'<div style="font-size:11px;color:var(--gris4)">'+p.descripcion+'</div>':"")+'</div>'
       +'<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">'+chip+selEstado
@@ -4561,13 +4610,19 @@ function renderFichaPropietario(nombre, prop){
   const totalAjustesPendFicha=ajustesPendFicha.reduce(function(s,a){return s+(a.monto||0);},0);
   // Saldo anterior
   const saldoAnterior=(S_SALDO_PROP[nombre]&&S_SALDO_PROP[nombre].monto)||0;
-  const netoConSaldo=netoSel+saldoAnterior+totalAjustesPendFicha;
+  const totalRetenidosFicha=agenciaPagaServicios(nombre)?serviciosDeInquilinos(pagosSel).reduce((s2,x)=>s2+x.monto,0):0;
+  const netoConSaldo=netoSel+saldoAnterior+totalAjustesPendFicha-totalRetenidosFicha;
   const saldoInfoHtml=(function(){
     var rows='';
     if(saldoAnterior!==0){
       rows+='<div style="display:flex;justify-content:space-between;padding:5px 0;font-size:12px;color:'+(saldoAnterior>0?"#5ddb8a":"#ff7b6b")+'">'
         +'<span>Saldo anterior ('+(saldoAnterior>0?"a favor":"deuda")+')</span>'
         +'<span style="font-weight:600">'+(saldoAnterior>0?"+":"")+moneda(saldoAnterior)+'</span></div>';
+    }
+    if(totalRetenidosFicha){
+      rows+='<div style="display:flex;justify-content:space-between;padding:5px 0;font-size:12px;color:#ff7b6b">'
+        +'<span>TGI y Agua cobrados a inquilinos (los pagamos nosotros)</span>'
+        +'<span style="font-weight:600">-'+moneda(totalRetenidosFicha)+'</span></div>';
     }
     if(totalAjustesPendFicha!==0){
       rows+='<div style="display:flex;justify-content:space-between;padding:5px 0;font-size:12px;color:'+(totalAjustesPendFicha>0?"#5ddb8a":"#ff7b6b")+'">'
@@ -4764,7 +4819,7 @@ function dibujarPDFLiquidacion(datos){
   if(_gastosInm.length){
     if(y>240){doc.addPage();y=18;}
     doc.setFont("helvetica","bold");doc.setFontSize(9.5);doc.setTextColor(20,20,20);
-    doc.text("GASTOS PAGADOS DE INMUEBLES ADMINISTRADOS",12,y);y+=6;
+    doc.text("IMPUESTOS Y SERVICIOS PAGADOS POR CUENTA DEL PROPIETARIO",12,y);y+=6;
     const _porInm={};_gastosInm.forEach(function(a){const k=a.inmueble||"Inmueble";(_porInm[k]=_porInm[k]||[]).push(a);});
     let _totG=0;
     Object.keys(_porInm).sort().forEach(function(k){
@@ -4778,7 +4833,7 @@ function dibujarPDFLiquidacion(datos){
       });
       y+=1;
     });
-    doc.setFont("helvetica","bold");doc.setTextColor(180,30,30);doc.text("Total gastos de inmuebles",14,y);doc.text("- "+monedaC(_totG),198,y,{align:"right"});y+=8;
+    doc.setFont("helvetica","bold");doc.setTextColor(180,30,30);doc.text("Total impuestos y servicios",14,y);doc.text("- "+monedaC(_totG),198,y,{align:"right"});y+=8;
     doc.setFont("helvetica","normal");doc.setFontSize(9);
   }
   (ajustes||[]).filter(function(a){return a.tipo!=="gasto_inmueble";}).forEach(function(a){
@@ -4862,7 +4917,11 @@ async function generarLiquidacionProp(nombre){
   await cargarAjustesProp(nombre);
   const ajustesPendLiq=(S_AJUSTES_PROP[nombre]||[]).filter(function(a){return !a.liquidacionRef&&!a._eliminado;});
   const totalAjustesPendLiq=ajustesPendLiq.reduce(function(s,a){return s+(a.monto||0);},0);
-  const netoAEntregar=netoSinSaldo+saldoAnterior+totalAjustesPendLiq;
+  // TGI y Agua cobrados a los inquilinos que paga la inmobiliaria: se retienen (no pasan al propietario)
+  const retieneServicios=agenciaPagaServicios(nombre);
+  const retenidos=retieneServicios?serviciosDeInquilinos(pagosSel):[];
+  const totalRetenidos=retenidos.reduce((s2,x)=>s2+x.monto,0);
+  const netoAEntregar=netoSinSaldo+saldoAnterior+totalAjustesPendLiq-totalRetenidos;
 
   // El cobrador puede ajustar manualmente cuánto entregó realmente (cambio exacto,
   // redondeo de billetes, etc.) — la diferencia queda como nuevo saldo para el mes que viene.
@@ -4875,14 +4934,14 @@ async function generarLiquidacionProp(nombre){
   // ── PDF ──────────────────────────────────────────────────────────────────
   dibujarPDFLiquidacion({
     nombre,mesesSel,propiedades,totalBruto,comPct,comision,
-    saldoAnterior,saldoAnteriorDesconocido:false,ajustes:ajustesPendLiq,
+    saldoAnterior,saldoAnteriorDesconocido:false,ajustes:ajustesPendLiq.concat(retenidosComoAjustes(retenidos)),
     netoAEntregar,montoEntregado,nuevoSaldo,reparto
   });
 
   // ── Marcar pagos como liquidados y registrar la referencia ───────────────
   const ref=nombre+"_"+mesesSel.join("-")+"_"+Date.now();
   const fechaLiq=hoy();
-  const liqSnap={saldoAnterior,montoEntregado,nuevoSaldo,comPct,comision,reparto};
+  const liqSnap={saldoAnterior,montoEntregado,nuevoSaldo,comPct,comision,reparto,retieneServicios,totalRetenidos};
   await Promise.all(pagosSel.map(p=>fbUpd(p._entrega?"entregas":"pagos",p._id,{liquidadoProp:true,liquidacionRef:ref,fechaLiquidacion:fechaLiq,liqSnap})));
   S.pagos=S.pagos.map(p=>pagosSel.some(ps=>!ps._entrega&&ps._id===p._id)?{...p,liquidadoProp:true,liquidacionRef:ref,fechaLiquidacion:fechaLiq,liqSnap}:p);
   S.entregas=(S.entregas||[]).map(e=>pagosSel.some(ps=>ps._entrega&&ps._id===e._id)?{...e,liquidadoProp:true,liquidacionRef:ref,fechaLiquidacion:fechaLiq,liqSnap}:e);
@@ -4944,11 +5003,12 @@ async function reimprimirLiquidacion(ref, nombre){
   // Misma fórmula que en generarLiquidacionProp. Si el saldo anterior es
   // desconocido (liquidación vieja, previa al arreglo) no se suma — y se avisa,
   // para no mostrar en silencio un neto que puede diferir del original.
-  const netoAEntregar=totalBruto-comision+(saldoAnteriorDesconocido?0:saldoAnterior)+totalAjustes;
+  const retenidosR=(liqSnap&&liqSnap.retieneServicios)?serviciosDeInquilinos(pagosSel):[];
+  const netoAEntregar=totalBruto-comision+(saldoAnteriorDesconocido?0:saldoAnterior)+totalAjustes-retenidosR.reduce((s2,x)=>s2+x.monto,0);
 
   dibujarPDFLiquidacion({
     nombre,mesesSel,propiedades,totalBruto,comPct,comision,
-    saldoAnterior,saldoAnteriorDesconocido,ajustes,
+    saldoAnterior,saldoAnteriorDesconocido,ajustes:ajustes.concat(retenidosComoAjustes(retenidosR)),
     netoAEntregar,montoEntregado,nuevoSaldo,reparto:liqSnap&&liqSnap.reparto
   });
 
