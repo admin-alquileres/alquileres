@@ -3188,7 +3188,7 @@ document.addEventListener("click",e=>{
   else if(action==="setupDescartar"){S.setupCambios={};render();}
   else if(action==="cobranzaBuscar"){S.filtros.cobranzaBuscar=t.value;if(typeof renderParcial==="function")renderParcial();else render();}
   else if(action==="setAlquilerCobro"){S.form.alquiler=+(t.value||0);if(typeof updateResumen==="function")updateResumen();}
-  else if(action==="volverInquilinos"){S.inquilinoActivo=null;render();}else if(action==="editarInquilino"){abrirEditarInquilino(t.dataset.nombre);}else if(action==="guardarInquilino"){guardarInquilino();}else if(action==="editarPropietario"){abrirEditarPropietario(t.dataset.nombre);}else if(action==="nuevaPropiedad"){abrirModalPropiedad(t.dataset.nombre);}else if(action==="editarPropiedad"){abrirModalPropiedad(t.dataset.nombre,t.dataset.id);}else if(action==="eliminarPropiedad"){eliminarPropiedadInmueble(t.dataset.id);}else if(action==="confirmarGuardarPropiedad"){const f2=S.form;if(!f2.direccion){toast("La direccion es obligatoria",false);return;}guardarPropiedadInmueble({propietarioNombre:f2.propietarioNombre,direccion:f2.direccion,tipo:f2.tipo||"Casa",descripcion:f2.descripcion||"",superficie:f2.tipo==="Campo"?"":(f2.superficie||""),ambientes:f2.tipo==="Campo"?"":(f2.ambientes||""),hectareas:f2.tipo==="Campo"?(+f2.hectareas||0):0,alias:(f2.alias||"").trim(),conceptosGasto:String(f2.conceptosGasto||"").split(",").map(function(x){return x.trim();}).filter(Boolean)},S.editarPropiedadId).then(function(){S.modal=null;S.editarPropiedadId=null;toast("Propiedad guardada");render();});}else if(action==="guardarPropietario"){guardarPropietario();}else if(action==="abrirPropietario"){S.propietarioActivo=t.dataset.nombre;S.liqSeleccion={};Promise.all([cargarSaldoProp(t.dataset.nombre),cargarPropiedadesInmuebles(),cargarAjustesProp(t.dataset.nombre)]).then(()=>render());render();}else if(action==="volverPropietarios"){S.propietarioActivo=null;render();}else if(action==="toggleLiqMes"){const nm=t.dataset.nombre;const ms=t.dataset.mes;if(!S.liqSeleccion[nm])S.liqSeleccion[nm]={};S.liqSeleccion[nm][ms]=S.liqSeleccion[nm][ms]===false?true:false;render();}else if(action==="generarLiquidacion"){generarLiquidacionProp(t.dataset.nombre);}else if(action==="reimprimirLiq"){reimprimirLiquidacion(t.dataset.ref,t.dataset.nombre);}
+  else if(action==="volverInquilinos"){S.inquilinoActivo=null;render();}else if(action==="editarInquilino"){abrirEditarInquilino(t.dataset.nombre);}else if(action==="guardarInquilino"){guardarInquilino();}else if(action==="editarPropietario"){abrirEditarPropietario(t.dataset.nombre);}else if(action==="nuevaPropiedad"){abrirModalPropiedad(t.dataset.nombre);}else if(action==="editarPropiedad"){abrirModalPropiedad(t.dataset.nombre,t.dataset.id);}else if(action==="eliminarPropiedad"){eliminarPropiedadInmueble(t.dataset.id);}else if(action==="confirmarGuardarPropiedad"){const f2=S.form;if(!f2.direccion){toast("La direccion es obligatoria",false);return;}guardarPropiedadInmueble({propietarioNombre:f2.propietarioNombre,direccion:f2.direccion,tipo:f2.tipo||"Casa",descripcion:f2.descripcion||"",superficie:f2.tipo==="Campo"?"":(f2.superficie||""),ambientes:f2.tipo==="Campo"?"":(f2.ambientes||""),hectareas:f2.tipo==="Campo"?(+f2.hectareas||0):0,alias:(f2.alias||"").trim(),conceptosGasto:String(f2.conceptosGasto||"").split(",").map(function(x){return x.trim();}).filter(Boolean)},S.editarPropiedadId).then(function(){S.modal=null;S.editarPropiedadId=null;toast("Propiedad guardada");render();});}else if(action==="guardarPropietario"){guardarPropietario();}else if(action==="abrirPropietario"){S.propietarioActivo=t.dataset.nombre;S.liqSeleccion={};Promise.all([cargarPendientesProp(t.dataset.nombre),cargarSaldoProp(t.dataset.nombre),cargarPropiedadesInmuebles(),cargarAjustesProp(t.dataset.nombre)]).then(()=>render());render();}else if(action==="volverPropietarios"){S.propietarioActivo=null;render();}else if(action==="toggleLiqMes"){const nm=t.dataset.nombre;const ms=t.dataset.mes;if(!S.liqSeleccion[nm])S.liqSeleccion[nm]={};S.liqSeleccion[nm][ms]=S.liqSeleccion[nm][ms]===false?true:false;render();}else if(action==="generarLiquidacion"){generarLiquidacionProp(t.dataset.nombre);}else if(action==="reimprimirLiq"){reimprimirLiquidacion(t.dataset.ref,t.dataset.nombre);}
   else if(action==="eliminarLiquidacion"){eliminarLiquidacion(t.dataset.ref,t.dataset.nombre);}
   else if(action==="serviciosMonto"){S_SERVICIOS_VALORES[t.dataset.key]=t.value;}
   else if(action==="serviciosGuardarTodos"){serviciosGuardarTodos();}
@@ -3588,6 +3588,19 @@ async function cargarAjustesProp(nombre){
 // ajustes_prop negativos con tipo "gasto_inmueble" (propiedadId, concepto, mes),
 // así se descuentan solos en la próxima liquidación del propietario.
 let S_GASTOS_ADM_MES="";
+// Gastos cargados para cobrar a los inquilinos del propietario (gastos_pendientes): {nombre: {contratoId: por_mes}}
+const S_GPEND_PROP={};
+async function cargarPendientesProp(nombre){
+  try{
+    const ids=S.contratos.filter(c=>c.propietarioNombre===nombre&&!c._eliminado&&(c.estado==="activo"||!c.estado)).map(c=>c._id);
+    const res={};
+    for(let i=0;i<ids.length;i+=10){
+      const snap=await getDocs(query(collection(db,"gastos_pendientes"),where("contratoId","in",ids.slice(i,i+10))));
+      snap.docs.forEach(d=>{const x=d.data();if(x.contratoId)res[x.contratoId]=x.por_mes||{};});
+    }
+    S_GPEND_PROP[nombre]=res;
+  }catch(e){S_GPEND_PROP[nombre]=S_GPEND_PROP[nombre]||{};}
+}
 function nombreInmueble(p){return (p.alias?p.alias+" ("+(p.direccion||"")+")":(p.direccion||""));}
 // Inmuebles a los que les pagamos impuestos o servicios: los de "solo administración" y también
 // los alquilados que tengan cargado qué pagamos (ej: ATER, que nunca lo paga el inquilino).
@@ -3640,13 +3653,25 @@ function renderGastosAdministradas(nombre){
   const filas=props.map(function(p){
     let totFila=0;
     const alquilada=p.estadoAlquiler!=="administrada";
-    const delInq=alquilada?serviciosDeInquilinos(pagosMes.filter(x=>dirBase(x.direccion)===dirBase(p.direccion))):[];
+    let delInq=[];
+    if(alquilada){
+      const contsP=S.contratos.filter(c=>c.propietarioNombre===nombre&&!c._eliminado&&(c.estado==="activo"||!c.estado)&&dirBase(c.direccion)===dirBase(p.direccion));
+      contsP.forEach(function(c){
+        const pago=pagosMes.find(x=>x.contratoId===c._id);
+        if(pago){serviciosDeInquilinos([pago]).forEach(x=>delInq.push({...x,estado:"cobrado"}));return;}
+        const items=((S_GPEND_PROP[nombre]||{})[c._id]||{})[mes]||[];
+        serviciosDeInquilinos([{propietarioNombre:nombre,direccion:c.direccion,mes,inquilino:c.inquilino,itemsCobro:items}]).forEach(x=>delInq.push({...x,estado:"a cobrar"}));
+      });
+    }
     const celdas=columnas.map(function(cn){
       if(!concProp(p).includes(cn))return '<td style="text-align:center;color:var(--gris4)">—</td>';
       if(alquilada&&(cn==="TGI"||cn==="Agua")){
-        const v=delInq.filter(x=>x.concepto===cn).reduce((s2,x)=>s2+x.monto,0);
+        const xs=delInq.filter(x=>x.concepto===cn);
+        const v=xs.reduce((s2,x)=>s2+x.monto,0);
         totFila+=v;totCol[cn]=(totCol[cn]||0)+v;
-        return '<td style="text-align:right">'+(v?monedaC(v)+'<div style="font-size:9px;color:var(--celeste)">cobrado al inquilino</div>':'<span style="font-size:10px;color:var(--gris4)">sin cobrar aún</span>')+'</td>';
+        const est=[...new Set(xs.map(x=>x.estado))];
+        const lbl=est.length>1?"parte cobrado, parte a cobrar":(est[0]==="cobrado"?"cobrado al inquilino":"cargado, a cobrar");
+        return '<td style="text-align:right">'+(v?monedaC(v)+'<div style="font-size:9px;color:'+(est.length===1&&est[0]==="cobrado"?"var(--celeste)":"var(--naranja)")+'">'+lbl+'</div>':'<span style="font-size:10px;color:var(--gris4)">no cargado</span>')+'</td>';
       }
       const ya=pend.find(a=>a.propiedadId===p._id&&a.concepto===cn);
       const v=ya?Math.abs(ya.monto):0;totFila+=v;totCol[cn]=(totCol[cn]||0)+v;
