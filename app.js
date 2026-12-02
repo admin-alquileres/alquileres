@@ -864,14 +864,31 @@ async function eliminarPago(pid){
       const nuevoHon={...hon,pagado:nuevoPagado,pendiente:nuevoPendiente,completo:nuevoPendiente===0,pagadas:nuevasPagadas};
       await fbUpd("contratos",c._id,{honorarios:nuevoHon});
       S.contratos=S.contratos.map(x=>x._id===c._id?{...x,honorarios:nuevoHon}:x);
-      // NOTA: registrarPago crea un movimiento en "caja" (tipo:"honorario") al cobrar
-      // una cuota de honorarios. Ese movimiento no se revierte acá — no hay un ID
-      // que lo vincule directamente al pago, así que puede quedar un movimiento de
-      // caja "huérfano" tras borrar un pago con honorarios. Ver con Gastón si hace
-      // falta buscarlo y marcarlo _eliminado también.
+      // El cobro creó un ingreso de honorarios en Caja: se da de baja junto con el pago.
+      await bajaHonorarioCajaDePago(p,+(itemHon.monto||0));
     }
   }
   toast("Pago eliminado ✓");render();
+}
+
+// Busca el ingreso de honorarios que generó un cobro y lo marca _eliminado.
+// Los cobros nuevos guardan pagoId en el movimiento; para los viejos se busca por
+// inquilino + monto + mes del cobro, y solo se da de baja si hay uno solo que coincida.
+async function bajaHonorarioCajaDePago(p,monto){
+  try{
+    const snap=await getDocs(collection(db,"caja"));
+    const movs=snap.docs.map(d=>({...d.data(),_id:d.id})).filter(m=>!m._eliminado&&m.tipo==="honorario");
+    let cand=movs.filter(m=>m.pagoId===p._id);
+    if(!cand.length){
+      const txt="registrar cobro de "+mesNombre(p.mes);
+      cand=movs.filter(m=>!m.pagoId&&m.inquilino===p.inquilino&&+m.monto===monto&&(m.detalle||"").indexOf(txt)>=0);
+      if(cand.length>1){toast("Quedó un ingreso de honorarios en Caja: revisalo y borralo a mano",false);return;}
+    }
+    for(const m of cand){
+      await fbUpd("caja",m._id,{_eliminado:true});
+      S_CAJA.movimientos=S_CAJA.movimientos.filter(x=>x._id!==m._id);
+    }
+  }catch(e){toast("No se pudo dar de baja el honorario en Caja",false);}
 }
 
 // ── CAJA ────────────────────────────────────────────────────────────────────
@@ -1294,6 +1311,12 @@ window.setupGuardar=async function(){
   for(const id of ids){
     try{
       const data={...S.setupCambios[id],_ts:Date.now()};
+      const cOrig=S.contratos.find(x=>x._id===id);
+      if(cOrig&&data.alquilerBase&&data.alquilerBase!==cOrig.alquilerBase){
+        const rec=recalcularPorNuevoAlquiler(cOrig,data.alquilerBase);
+        if(rec.deposito&&!data.deposito)data.deposito=rec.deposito;
+        if(rec.honorarios&&!data.honorarios)data.honorarios=rec.honorarios;
+      }
       await fbUpd("contratos",id,data);
       S.contratos=S.contratos.map(x=>x._id===id?{...x,...data}:x);
       if(data.telefono){
@@ -1989,6 +2012,32 @@ function calcularDeposito(total, cuotasTotales){
     pagadas:cuotasPagadas,
     pagado:pagadoAcumulado
   };
+}
+
+// Cuando se corrige el alquiler de un contrato y todavía no se cobró ninguna cuota
+// de depósito ni de honorarios, esos montos se recalculan con el alquiler nuevo.
+// Solo si seguían siendo los calculados con el alquiler viejo (no se pisan montos
+// cargados a mano) y no hubo cuotas cobradas por el cobro mensual.
+// "1 cuota" = ya pagado al firmar: también se ajusta, sigue figurando como pagado.
+function recalcularPorNuevoAlquiler(c,nuevo){
+  const viejo=+(c.alquilerBase||0),out={};
+  const dep=c.deposito;
+  if(dep&&+dep.total>0&&+dep.total===viejo){
+    const n=dep.cuotasTotales||dep.cuotas||1;
+    const pagadas=dep.cuotasPagadas!==undefined?dep.cuotasPagadas:(dep.pagadas||0);
+    if(n===1||pagadas===0)out.deposito=calcularDeposito(nuevo,n);
+  }
+  const hon=c.honorarios;
+  if(hon&&!hon.sinCargo&&+hon.total>0){
+    const esMes=hon.monto==="mes";
+    const esperado=esMes?viejo:Math.round(viejo/2);
+    const n=+(hon.cuotas||1);
+    if(+hon.total===esperado&&(n===1||!(hon.pagadas>0))){
+      const t=esMes?nuevo:Math.round(nuevo/2);
+      out.honorarios={...hon,total:t,pagadas:n===1?1:0,pagado:n===1?t:0,pendiente:n===1?0:t,completo:n===1};
+    }
+  }
+  return out;
 }
 
 // Registra el cobro de la PRÓXIMA cuota pendiente del depósito (la que sigue, no necesariamente la última).
@@ -3978,7 +4027,7 @@ async function registrarPago(){
         const nuevoHon={...honActual,pagado:honNuevoPagado,pendiente:honNuevoPendiente,completo:honNuevoPendiente===0,pagadas:cuotaNum};
         await fbUpd("contratos",c._id,{honorarios:nuevoHon});
         S.contratos=S.contratos.map(x=>x._id===c._id?{...x,honorarios:nuevoHon}:x);
-        const cajaData={tipo:"honorario",fecha:f.fechaCobro||hoy(),monto:montoHonPagado,concepto:"Honorarios — "+(c.inquilino||"")+(c.direccion?" ("+c.direccion+")":""),detalle:"Generado automáticamente al registrar cobro de "+mesNombre(f.mes),inquilino:c.inquilino||"",cuotas:honActual.cuotas||1,cuotaNum,recuperado:false};
+        const cajaData={tipo:"honorario",fecha:f.fechaCobro||hoy(),monto:montoHonPagado,concepto:"Honorarios — "+(c.inquilino||"")+(c.direccion?" ("+c.direccion+")":""),detalle:"Generado automáticamente al registrar cobro de "+mesNombre(f.mes),inquilino:c.inquilino||"",cuotas:honActual.cuotas||1,cuotaNum,recuperado:false,pagoId:id};
         const cajaId=await fbAdd("caja",cajaData);
         if(cajaId) S_CAJA.movimientos.unshift({...cajaData,_id:cajaId});
       }
@@ -5809,9 +5858,9 @@ function renderModal(){
         ${f.tieneDeposito==="si"
           ?('<div><label class="fl">Depósito (= 1 mes alquiler)</label>'
             +'<select class="inp" style="width:100%" data-action="setForm" data-key="depCuotas">'
-            +'<option value="1"'+(+(f.depCuotas||1)===1?' selected':'')+'>1 cuota (pago completo al ingreso)</option>'
-            +'<option value="2"'+(+(f.depCuotas||1)===2?' selected':'')+'>2 cuotas</option>'
-            +'<option value="3"'+(+(f.depCuotas||1)===3?' selected':'')+'>3 cuotas</option>'
+            +'<option value="1"'+(+(f.depCuotas||1)===1?' selected':'')+'>1 cuota (ya pagado al firmar: no aparece en el cobro)</option>'
+            +'<option value="2"'+(+(f.depCuotas||1)===2?' selected':'')+'>2 cuotas (se cobran en el 1° y 2° cobro)</option>'
+            +'<option value="3"'+(+(f.depCuotas||1)===3?' selected':'')+'>3 cuotas (se cobran en los 3 primeros cobros)</option>'
             +'</select></div>')
           :''}
         <div><label class="fl">Honorarios inmobiliaria</label>
@@ -5823,12 +5872,12 @@ function renderModal(){
         <div><label class="fl">Cuotas honorarios</label>
           <select class="inp" style="width:100%" data-action="setForm" data-key="honCuotas">
             <option value="0"${+(f.honCuotas||1)===0?" selected":""}>Sin honorarios (no se cobran)</option>
-            <option value="1"${+(f.honCuotas||1)===1?" selected":""}>1 cuota (pago al ingreso)</option>
-            <option value="2"${+(f.honCuotas||1)===2?" selected":""}>2 cuotas (mitad al ingreso, mitad al mes sig.)</option>
+            <option value="1"${+(f.honCuotas||1)===1?" selected":""}>1 cuota (ya pagado al firmar: no aparece en el cobro)</option>
+            <option value="2"${+(f.honCuotas||1)===2?" selected":""}>2 cuotas (se cobran en el 1° y 2° cobro)</option>
           </select>
         </div>
         <div style="background:rgba(75,200,232,.06);border:1px solid rgba(75,200,232,.2);border-radius:8px;padding:10px;font-size:11px;color:var(--gris2)">
-          <div>💡 Si se paga en 2 cuotas, la 2da queda <strong>pendiente automáticamente</strong> para el mes siguiente</div>
+          <div>💡 <strong>1 cuota</strong> = ya se pagó al firmar, no se suma a ningún cobro. Con <strong>2 o 3 cuotas</strong>, cada cuota se suma sola al cobro de cada mes, empezando por el primero.</div>
         </div>
       </div>
     </div>
