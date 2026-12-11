@@ -3838,7 +3838,7 @@ function textoPctComision(pagos,prop){
   return prop.comisionAnterior+"% hasta "+mesNombre(mesPrevio(prop.comisionDesde))+" · "+prop.comisionAgencia+"% desde "+mesNombre(prop.comisionDesde);
 }
 // Boleta de TGI compartida: la propiedad con tgiIgualA=<id> paga lo mismo que se le cobra al inquilino
-// de esa otra propiedad (ej: Kaul 64 = 50% de la boleta que paga Mohlinger en Kaul 56). Esa mitad
+// de esa otra propiedad (ej: una casa que paga el 50% de la boleta que paga el inquilino de la casa vecina). Esa mitad
 // la paga la inmobiliaria y sale del alquiler del dueño.
 function tgiCompartidos(nombre,retenidos){
   const out=[];
@@ -3905,6 +3905,16 @@ async function guardarRetiro(nombre,ref,persona,fecha){
   pd.retiros=retiros;
   toast(fecha?persona+" retiró el "+fecha.split("-").reverse().join("/")+" ✓":"Retiro borrado");render();
 }
+// Gastos extra de cuenta corriente pendientes (ej: placa del cementerio): se muestran destacados
+// arriba del reparto, porque se descuentan antes de dividir.
+function extrasAntesDelReparto(nombre){
+  const xs=(S_AJUSTES_PROP[nombre]||[]).filter(a=>a.tipo!=="gasto_inmueble"&&!a.liquidacionRef&&!a._eliminado);
+  if(!xs.length)return "";
+  return '<div style="border:2px solid var(--naranja);background:rgba(245,166,35,.12);border-radius:8px;padding:8px 10px;margin-bottom:10px">'
+    +'<div style="font-size:11px;font-weight:700;color:var(--naranja);text-transform:uppercase;margin-bottom:4px">⚠️ Se descuenta antes de dividir</div>'
+    +xs.map(a=>'<div style="display:flex;justify-content:space-between;font-weight:600"><span>'+(a.descripcion||"Ajuste")+'</span><span>'+((a.monto||0)<0?"- ":"+ ")+monedaC(Math.abs(a.monto||0))+'</span></div>').join("")
+    +'</div>';
+}
 function renderRepartoProp(nombre,netoEstimado){
   const pd=propietarioDoc(nombre);if(!pd)return "";
   const rep=pd.reparto||[];
@@ -3913,7 +3923,7 @@ function renderRepartoProp(nombre,netoEstimado){
     const filasF=calcularReparto(rep,netoEstimado).map(function(r){return '<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid var(--negro4)"><span><strong>'+r.nombre+'</strong> · '+r.fraccion+'</span><span>'+monedaC(r.monto)+'</span></div>';}).join("");
     return '<div class="lcard" style="margin-bottom:16px">'
       +'<div style="font-size:11px;font-weight:600;color:var(--gris3);text-transform:uppercase;margin-bottom:6px">➗ Reparto del neto · 🔒 fijo y convenido</div>'
-      +'<div style="font-size:11px;color:var(--gris3);margin-bottom:8px">Sale al final de cada liquidación. Montos calculados con el neto de hoy.</div>'+filasF+renderRetirosReparto(nombre,pd)+'</div>';
+      +'<div style="font-size:11px;color:var(--gris3);margin-bottom:8px">Sale al final de cada liquidación. Montos calculados con el neto de hoy.</div>'+extrasAntesDelReparto(nombre)+filasF+renderRetirosReparto(nombre,pd)+'</div>';
   }
   const inpR=(i,campo,val,w,tipo)=>'<input class="inp" type="'+(tipo||"text")+'" style="width:'+w+'" value="'+String(val==null?"":val).replace(/"/g,"&quot;")+'" data-action="repartoEditar" data-idx="'+i+'" data-field="'+campo+'">';
   const filas=rep.map(function(r,i){
@@ -3926,7 +3936,7 @@ function renderRepartoProp(nombre,netoEstimado){
     +'<div style="font-size:11px;color:var(--gris3);margin-bottom:8px">Si el neto se divide entre varias personas, cargalas acá (ej: una persona con 1 parte y otra con 2 partes = 1/3 y 2/3). Sale al final de cada liquidación.</div>'
     +(filas||'<div style="font-size:11px;color:var(--gris4);margin-bottom:6px">Sin reparto: el neto es todo para el propietario.</div>')
     +'<button class="btn sm" data-action="repartoAgregar">+ Agregar persona</button>'
-    +(prev?'<div style="font-size:12px;margin-top:8px">Con el neto de hoy: '+prev+'</div>':'')+renderRetirosReparto(nombre,pd)+'</div>';
+    +(prev?'<div style="font-size:12px;margin-top:8px">'+(rep.length?extrasAntesDelReparto(nombre):'')+'Con el neto de hoy: '+prev+'</div>':'')+renderRetirosReparto(nombre,pd)+'</div>';
 }
 async function guardarRepartoProp(nombre,reparto){
   const pd=propietarioDoc(nombre);if(!pd)return;
@@ -5004,13 +5014,28 @@ function dibujarPDFLiquidacion(datos){
     if(_totInq){doc.text("Servicios pagados con lo cobrado a los inquilinos",12,y);doc.text("- "+monedaC(_totInq),198,y,{align:"right"});y+=6;}
     if(_totProp){doc.text("Impuestos y servicios descontados del alquiler del propietario",12,y);doc.text("- "+monedaC(_totProp),198,y,{align:"right"});y+=6;}
   }
-  (ajustes||[]).filter(function(a){return a.tipo!=="gasto_inmueble";}).forEach(function(a){
-    if(y>265){doc.addPage();y=18;}
-    var neg=(a.monto||0)<0;
-    doc.setTextColor(neg?180:20,neg?30:120,neg?30:60);
-    doc.text((a.descripcion||"Ajuste").substring(0,65),12,y);
-    doc.text((neg?"- ":"+ ")+moneda(Math.abs(a.monto||0)),198,y,{align:"right"});y+=6;
-  });
+  // Gastos extra de cuenta corriente (ej: una placa del cementerio): recuadro destacado,
+  // separado de los impuestos, justo antes del neto y de la división.
+  var _extras=(ajustes||[]).filter(function(a){return a.tipo!=="gasto_inmueble";});
+  if(_extras.length){
+    var _hayRep=!!(datos.reparto&&datos.reparto.length);
+    var _alto=12+_extras.length*7;
+    if(y+_alto>270){doc.addPage();y=18;}
+    y+=2;
+    doc.setFillColor(255,243,224);doc.setDrawColor(230,126,34);doc.setLineWidth(0.6);
+    doc.rect(12,y-5,186,_alto,"FD");
+    doc.setFont("helvetica","bold");doc.setFontSize(9.5);doc.setTextColor(160,80,0);
+    doc.text(_hayRep?"GASTOS EXTRA DESCONTADOS ANTES DE LA DIVISION":"GASTOS EXTRA Y AJUSTES DE CUENTA CORRIENTE",15,y+1);y+=8;
+    doc.setFontSize(10.5);
+    _extras.forEach(function(a){
+      var neg=(a.monto||0)<0;
+      doc.setTextColor(neg?180:20,neg?30:120,neg?30:60);
+      doc.text((a.descripcion||"Ajuste").substring(0,60),16,y);
+      doc.text((neg?"- ":"+ ")+monedaC(Math.abs(a.monto||0)),195,y,{align:"right"});y+=7;
+    });
+    doc.setFont("helvetica","normal");doc.setFontSize(9.5);
+    y+=4;
+  }
   doc.setDrawColor(20,20,20);doc.setLineWidth(0.6);doc.line(12,y,198,y);y+=7;
   doc.setFont("helvetica","bold");doc.setFontSize(12);doc.setTextColor(20,20,20);
   doc.text("NETO A ENTREGAR",12,y);
