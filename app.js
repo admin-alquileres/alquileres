@@ -3422,7 +3422,27 @@ function itemsAutomaticosParaMes(c,mesACobrar){
     const montoEstaCuotaHon=Math.min(hon.pendiente,Math.round((hon.pendiente||0)/restantesHon));
     itemsHonorarios.push({tipo:"honorario",desc:"Honorarios cuota "+proximaCuotaHon+"/"+nHon,monto:montoEstaCuotaHon});
   }
-  return [...itemsDeposito,...itemsHonorarios,...itemsSaldo];
+  return [...itemsDeposito,...itemsHonorarios,...itemsDescuentosFijos(c,mesACobrar),...itemsSaldo];
+}
+// Descuento fijo pactado por una cantidad de meses (ej: la dueña le compra al inquilino una mejora
+// que hizo y se la paga descontándole un monto fijo por mes). No depende de las actualizaciones.
+// contratos.descuentosFijos = [{desc, monto, desde:"YYYY-MM", cuotas}]
+// Sale solo en el cobro como ítem negativo "desc — cuota N/cuotas", el inquilino paga menos y el
+// mismo monto se le descuenta al propietario en la liquidación. La comisión sigue sobre el alquiler.
+function itemsDescuentosFijos(c,mes){
+  return (c.descuentosFijos||[]).map(function(d){
+    if(!d||!d.desde||!(+d.monto>0)||!(+d.cuotas>0))return null;
+    const [y0,m0]=d.desde.split("-").map(Number);const [y1,m1]=mes.split("-").map(Number);
+    const n=(y1-y0)*12+(m1-m0)+1;
+    if(n<1||n>+d.cuotas)return null;
+    return {tipo:"descuento",desc:(d.desc||"Descuento")+" — cuota "+n+"/"+d.cuotas,monto:-Math.abs(+d.monto)};
+  }).filter(Boolean);
+}
+function textoDescuentosFijos(c){
+  return (c.descuentosFijos||[]).filter(d=>d&&d.desde&&+d.monto>0&&+d.cuotas>0).map(function(d){
+    const hasta=sumarMeses(d.desde,+d.cuotas-1);
+    return (d.desc||"Descuento")+": -"+moneda(+d.monto)+" por mes · "+mesNombre(d.desde)+" a "+mesNombre(hasta)+" ("+d.cuotas+" cuotas, total "+moneda(+d.monto*+d.cuotas)+")";
+  });
 }
 
 function calcularItemsParaMes(c,mesACobrar){
@@ -3434,7 +3454,7 @@ function calcularItemsParaMes(c,mesACobrar){
 function itemsParaMesConGuardados(c,mesACobrar,guardados){
   if(!guardados||guardados.length===0) return calcularItemsParaMes(c,mesACobrar);
   const obligatorios=itemsAutomaticosParaMes(c,mesACobrar)
-    .filter(auto=>auto.tipo==="deposito"||auto.tipo==="honorario"||auto.tipo==="saldo");
+    .filter(auto=>auto.tipo==="deposito"||auto.tipo==="honorario"||auto.tipo==="saldo"||auto.tipo==="descuento");
   const tiposObligatorios=new Set(obligatorios.map(o=>o.tipo));
   const guardadosFiltrados=guardados.filter(g=>!tiposObligatorios.has(g.tipo));
   return [...obligatorios,...guardadosFiltrados];
@@ -5552,6 +5572,7 @@ function renderModalDetalle(){
         <div class="fc"><div class="fc-l">Vigencia</div><div class="fc-v">${c.inicio||""} → ${c.fin||"S/F"}</div></div>
         <div class="fc"><div class="fc-l">Próx. actualización ${c.indiceActualizacion||"IPC"}</div><div class="fc-v">${proxStr}</div></div>
         <div class="fc"><div class="fc-l">Garante</div><div class="fc-v">${c.garante||"—"}</div></div>
+        ${textoDescuentosFijos(c).length?'<div class="fc" style="grid-column:1/-1"><div class="fc-l">Descuento fijo pactado</div><div class="fc-v" style="color:#ff7b6b">'+textoDescuentosFijos(c).join("<br>")+'</div></div>':""}
         ${extras.length?`<div class="fc" style="grid-column:1/-1"><div class="fc-l">Gastos inquilino</div><div class="fc-v">${extras.map(e=>`<span class="tag">${e.desc}: ${moneda(e.monto)}</span>`).join("")}</div></div>`:""}
       </div>
       <button class="btn sm" data-action="actualizarAlq" data-id="${c._id}">⟳ Aplicar aumento ${c.indiceActualizacion||"IPC"}</button>
@@ -5651,8 +5672,8 @@ function renderModalDetalle(){
                 +'<button class="btn sm" data-action="removeItem" data-id="'+i+'" style="background:rgba(231,76,60,.15);color:#ff7b6b;padding:3px 8px">✕</button>'
                 +'</div>';
             }
-            const colors={fijo:"rgba(75,200,232,.08)",variable:"rgba(245,166,35,.08)",saldo:"rgba(231,76,60,.08)",gestion:"rgba(160,120,220,.08)",honorario:"rgba(39,174,96,.08)"};
-            const labels={fijo:"Fijo",variable:"Variable",saldo:"Saldo",gestion:"Gestión",honorario:"Honor."};
+            const colors={fijo:"rgba(75,200,232,.08)",variable:"rgba(245,166,35,.08)",saldo:"rgba(231,76,60,.08)",gestion:"rgba(160,120,220,.08)",honorario:"rgba(39,174,96,.08)",descuento:"rgba(231,76,60,.12)"};
+            const labels={fijo:"Fijo",variable:"Variable",saldo:"Saldo",gestion:"Gestión",honorario:"Honor.",descuento:"Desc."};
             return `<div class="item-cobro-row" style="display:flex;align-items:center;gap:8px;background:${colors[it.tipo]||colors.variable};border-radius:6px;padding:7px 10px">
               <span style="font-size:10px;font-weight:600;color:var(--gris3);min-width:48px;text-transform:uppercase">${labels[it.tipo]||it.tipo}</span>
               <input class="item-desc inp" value="${it.desc||""}" placeholder="Descripción" style="flex:1">
